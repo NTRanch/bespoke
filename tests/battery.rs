@@ -10,6 +10,10 @@
 //! qompassai-registered /opt dir must never join bespoke's
 //! roll) and the trim fail-closed rule (a blind eval suite
 //! blocks the freeze with the crate's refusal verbatim).
+//! The trim gate battery (2026-12-09 cure) proves refusal
+//! structurally: the fixture suites are canaries that leave
+//! a marker wherever they run, so a gate bypass is observed
+//! as a marker that must not exist.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -132,6 +136,7 @@ fn fixture_cfg(root: &Path, opt: PathBuf, roster: PathBuf) -> Config {
         roster_path: roster,
         mirror_root: root.join("mirrors"),
         skills_roots: vec![root.join("custom-skills")],
+        trim_roots: vec![root.to_path_buf()],
         state_dir: root.join("state"),
         home: root.to_path_buf(),
     }
@@ -445,4 +450,223 @@ fn trim_freeze_refuses_a_blind_suite() {
     )
     .unwrap_err();
     assert_eq!(err.code, "BSP-TRIM-REFUSED", "{err:?}");
+}
+
+// ---------- trim gate battery (E-1 cure, 2026-12-09) ----------
+
+/// A canary suite: FIXTURE_CHECKS' content checks, plus a
+/// marker written into the tree root by every test. If any
+/// stage runs this suite in place, the marker exists — so a
+/// gate refusal is proven by the marker's absence, not by
+/// trusting the error alone.
+const CANARY_CHECKS: &str = r#"
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+def mark_ran():
+    (ROOT / "SUITE-RAN").write_text("ran\n", encoding="utf-8")
+
+class TestCoreLeaf(unittest.TestCase):
+    def test_core_guide(self):
+        mark_ran()
+        text = (ROOT / "SKILL.md").read_text()
+        self.assertIn("CORE-MARKER", text)
+
+class TestEvalLeaf(unittest.TestCase):
+    def test_eval_block(self):
+        mark_ran()
+        text = (ROOT / "references" / "eval.md").read_text()
+        self.assertIn("EVAL-MARKER", text)
+"#;
+
+/// A suite living outside any trim tree: its marker lands in
+/// the fixture root, where a checks_dir escape would run it.
+const OUTSIDE_CHECKS: &str = r#"
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+class TestOutside(unittest.TestCase):
+    def test_marks(self):
+        (ROOT / "SUITE-RAN").write_text("ran\n", encoding="utf-8")
+"#;
+
+/// A suite that records whether the caller's environment
+/// leaked into the suite child.
+const POISON_CHECKS: &str = r#"
+import os
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+class TestPoison(unittest.TestCase):
+    def test_poison_absent(self):
+        if "BESPOKE_GATE_POISON" in os.environ:
+            (ROOT / "POISON-SEEN").write_text("seen\n", encoding="utf-8")
+        self.assertNotIn("BESPOKE_GATE_POISON", os.environ)
+
+class TestCoreLeaf(unittest.TestCase):
+    def test_core_guide(self):
+        text = (ROOT / "SKILL.md").read_text()
+        self.assertIn("CORE-MARKER", text)
+
+class TestEvalLeaf(unittest.TestCase):
+    def test_eval_block(self):
+        text = (ROOT / "references" / "eval.md").read_text()
+        self.assertIn("EVAL-MARKER", text)
+"#;
+
+fn build_outside_tree(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let root = fixture_root(tag);
+    let tree = root.join("outside-skill");
+    write(&tree.join("SKILL.md"), FIXTURE_SKILL_MD);
+    write(&tree.join("references").join("eval.md"), FIXTURE_REF_MD);
+    write(&tree.join("checks").join("__init__.py"), "");
+    write(&tree.join("checks").join("test_skill.py"), CANARY_CHECKS);
+    let caps = root.join("caps.json");
+    write(&caps, FIXTURE_CAPS);
+    (root, tree, caps)
+}
+
+#[test]
+fn trim_gate_refuses_out_of_root_tree_before_any_suite_runs() {
+    let (_root, cfg) = build_fleet("gatecfg");
+    let (_oroot, otree, ocaps) = build_outside_tree("gateoutside");
+    let err = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": otree.display().to_string(),
+            "stage": "freeze",
+            "capabilities": ocaps.display().to_string(),
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "BSP-TRIM-GATE", "{err:?}");
+    // Had the gate not refused, the freeze would have run the
+    // canary suite in the tree itself (the freeze baseline
+    // runs in place) and the marker would exist.
+    assert!(
+        !otree.join("SUITE-RAN").exists(),
+        "the refused tree's suite ran"
+    );
+    // And the refusal left no trim state behind.
+    let state = trim::trim_state_for(&cfg, &otree);
+    assert_eq!(state["state"], "never-trimmed", "{state}");
+}
+
+#[test]
+fn trim_gate_refuses_command_shaped_path_arguments() {
+    let (_root, cfg, tree) = build_trim_fixture("gateshaped", CANARY_CHECKS);
+    let caps = _root.join("caps.json");
+    for shaped in ["checks; echo pwned", "checks | cat", "-s", "checks$HOME"] {
+        let err = trim::tree_trim(
+            &cfg,
+            &json!({
+                "path": tree.display().to_string(),
+                "stage": "freeze",
+                "capabilities": caps.display().to_string(),
+                "checks_dir": shaped,
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "BSP-TRIM-GATE", "checks_dir {shaped:?}: {err:?}");
+        assert!(
+            err.message.contains("`checks_dir`"),
+            "checks_dir {shaped:?}: {}",
+            err.message
+        );
+    }
+    assert!(
+        !tree.join("SUITE-RAN").exists(),
+        "a suite ran behind a refused argument"
+    );
+}
+
+#[test]
+fn trim_gate_refuses_checks_dir_outside_tree() {
+    let (root, cfg, tree) = build_trim_fixture("gatechecks", FIXTURE_CHECKS);
+    // Positioned so that, absent the gate, the freeze's
+    // in-place baseline run would discover and run it.
+    write(
+        &root.join("outside-checks").join("test_outside.py"),
+        OUTSIDE_CHECKS,
+    );
+    let caps = root.join("caps.json");
+    let err = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": tree.display().to_string(),
+            "stage": "freeze",
+            "capabilities": caps.display().to_string(),
+            "checks_dir": "../outside-checks",
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "BSP-TRIM-GATE", "{err:?}");
+    assert!(!root.join("SUITE-RAN").exists(), "the outside suite ran");
+}
+
+#[test]
+fn trim_gate_admits_declared_root_tree_end_to_end() {
+    let (root, cfg) = build_fleet("gateinroot");
+    let tree = cfg.skills_roots[0].join("fixture-skill");
+    write(&tree.join("SKILL.md"), FIXTURE_SKILL_MD);
+    write(&tree.join("references").join("eval.md"), FIXTURE_REF_MD);
+    write(&tree.join("checks").join("__init__.py"), "");
+    write(&tree.join("checks").join("test_skill.py"), FIXTURE_CHECKS);
+    let caps = root.join("caps.json");
+    write(&caps, FIXTURE_CAPS);
+    let frozen = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": tree.display().to_string(),
+            "stage": "freeze",
+            "capabilities": caps.display().to_string(),
+        }),
+    )
+    .unwrap();
+    assert_eq!(frozen["stage"], "freeze", "{frozen}");
+    let verified = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": tree.display().to_string(),
+            "stage": "verify",
+            "capabilities": caps.display().to_string(),
+            "candidate": tree.display().to_string(),
+        }),
+    )
+    .unwrap();
+    assert_eq!(verified["stage"], "verify", "{verified}");
+    assert_eq!(verified["protocol_code"], 0, "{verified}");
+}
+
+#[test]
+fn trim_suite_child_environment_is_scrubbed() {
+    let (root, cfg, tree) = build_trim_fixture("gatescrub", POISON_CHECKS);
+    let caps = root.join("caps.json");
+    // Safety: the poison name is bespoke to this battery —
+    // nothing else reads it — and it is removed before the
+    // test returns. Edition 2024 makes set_var unsafe
+    // because the environment is process-global; the
+    // battery accepts that for this one named variable.
+    unsafe { std::env::set_var("BESPOKE_GATE_POISON", "1") };
+    let frozen = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": tree.display().to_string(),
+            "stage": "freeze",
+            "capabilities": caps.display().to_string(),
+        }),
+    );
+    unsafe { std::env::remove_var("BESPOKE_GATE_POISON") };
+    let frozen = frozen.unwrap();
+    assert_eq!(frozen["stage"], "freeze", "{frozen}");
+    assert!(
+        !tree.join("POISON-SEEN").exists(),
+        "the suite child inherited the caller's environment"
+    );
 }

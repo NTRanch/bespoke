@@ -62,6 +62,13 @@ fn main() -> ExitCode {
                 };
                 cfg.skills_roots.push(v.into());
             }
+            "--trim-root" => {
+                i += 1;
+                let Some(v) = argv.get(i) else {
+                    return usage_fail("--trim-root needs a value");
+                };
+                cfg.trim_roots.push(v.into());
+            }
             "--mirror-root" => {
                 i += 1;
                 let Some(v) = argv.get(i) else {
@@ -97,7 +104,7 @@ fn main() -> ExitCode {
 fn usage_fail(message: &str) -> ExitCode {
     eprintln!("bespoke: {message}");
     eprintln!(
-        "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--mirror-root D] \
+        "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--trim-root D] [--mirror-root D] \
          [--state-dir D] [serve | tui | census | verify <member> | regenerate <member> | \
          skills | skill-verify <skill> | drift [--live] | skill-trim <skill> [--stage S] \
          [--caps F] [--candidate D] [--freeze-dir D] | tree-trim <path> [--stage S] ...]"

@@ -27,6 +27,13 @@
 //! manifest, dates). No trim, freeze, or eval artefact crosses
 //! Bloch's line in either direction.
 //!
+//! Gate: every run passes `crate::trimgate::decide` first —
+//! the tree must canonicalise under an operator-declared
+//! root, path arguments must be plain paths, and the checks
+//! directory must stay inside the tree (audit E-1 / P-13,
+//! cured 2026-12-09). A refusal is returned before any stage
+//! runs, so a refused tree's suite is never executed.
+//!
 //! Divergence note (named): gunsmith v1.1's trim surface has
 //! not landed yet — the spec is paper and gunsmith v1.0 ships
 //! the six manager tools only. Bespoke implements to the spec;
@@ -277,6 +284,10 @@ fn trim_run(cfg: &Config, kind: &str, tree: &Path, args: &Value) -> OpResult {
             format!("{} is not a directory", tree.display()),
         ));
     }
+    // The gate decides before any stage runs — before the
+    // workspace exists and before any nanolize op can reach
+    // the suite sink. A refused run has no side effects.
+    crate::trimgate::decide(cfg, tree, args)?;
     let stage = args
         .get("stage")
         .and_then(Value::as_str)

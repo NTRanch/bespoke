@@ -31,6 +31,7 @@ pub mod ops;
 pub mod server;
 pub mod skills;
 pub mod trim;
+pub mod trimgate;
 pub mod tui;
 
 use std::path::PathBuf;
@@ -52,6 +53,12 @@ pub struct Config {
     /// skills). The NTRanch mirrors' `skills/` dirs are always
     /// scanned in addition.
     pub skills_roots: Vec<PathBuf>,
+    /// Extra operator-declared roots for the trim gate: a trim
+    /// tree must canonicalise under the mirror root, a skills
+    /// root, or one of these (`BESPOKE_TRIM_ROOTS` /
+    /// `--trim-root`). Declared roots bound the only trees
+    /// whose check suites bespoke will ever execute.
+    pub trim_roots: Vec<PathBuf>,
     /// Bespoke's own state: trim workspaces + trim-state.json.
     pub state_dir: PathBuf,
     /// Operator home, for default resolution.
@@ -84,11 +91,15 @@ impl Config {
                     _ => home.join(".local").join("share").join("bespoke"),
                 }
             });
+        let trim_roots = std::env::var_os("BESPOKE_TRIM_ROOTS")
+            .map(|value| std::env::split_paths(&value).collect())
+            .unwrap_or_default();
         Config {
             opt_root,
             roster_path,
             mirror_root,
             skills_roots: Vec::new(),
+            trim_roots,
             state_dir,
             home,
         }
