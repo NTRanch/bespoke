@@ -7,7 +7,7 @@
           "generatedFrom": {
             "date": "2026-12-09",
             "generator": "bespoke 0.1.0",
-            "sourceCommit": "a64b1ff"
+            "sourceCommit": "3e06497"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -15,7 +15,7 @@
             "args": [
               "serve"
             ],
-            "command": "/home/phaedrus/.local/share/pax/bespoke-build-20261208/selftest/opt/bespoke/bin/bespoke",
+            "command": "/opt/bespoke/bin/bespoke",
             "protocolEra": "2026-07-28",
             "transport": "stdio"
           },
@@ -60,7 +60,7 @@
     {
       "protocolBinding": "https://qompass.ai/extensions/mcp-interface/v1",
       "protocolVersion": "1.0",
-      "url": "/home/phaedrus/.local/share/pax/bespoke-build-20261208/selftest/opt/bespoke/bin/bespoke"
+      "url": "/opt/bespoke/bin/bespoke"
     }
   ],
   "version": "0.1.0"
