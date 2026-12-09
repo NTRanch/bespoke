@@ -5,8 +5,9 @@
 //!
 //! A card declares its tool surface two ways in the fleet's
 //! profile: an explicit `params.tools` array, or tool names
-//! grouped in `skills[]` descriptions as trailing
-//! parenthetical lists (the docs-pass shape). Both are read;
+//! grouped in `skills[]` descriptions as parenthetical
+//! lists (the docs-pass shape; `parenthetical_tools` states
+//! which parentheticals count). Both are read;
 //! regeneration writes the explicit array and rebuilds the
 //! groupings so the two can never drift apart again.
 
@@ -93,8 +94,26 @@ pub fn declared_groups(card: &Value) -> Vec<(String, String, String, BTreeSet<St
     groups
 }
 
-/// Extract tool names from trailing parenthetical lists in a
-/// skill description: "… (tool_a, tool_b)." → {tool_a, tool_b}.
+/// Extract tool names from a skill description's parenthetical
+/// lists: "… (tool_a, tool_b)." → {tool_a, tool_b}.
+///
+/// A parenthetical counts as a tool list — the docs-pass
+/// shape — only when it carries the group's tools and nothing
+/// else:
+///
+/// - it is the description's trailing parenthetical, or
+/// - it names a single tool, or
+/// - every name in it is a compound snake_case token
+///   (contains `_`).
+///
+/// A multi-name parenthetical sitting mid-prose and mixing
+/// bare words enumerates the skill's *objects* — instruments,
+/// layer sources, provenance fields — not its tools.
+/// Harvesting it invents declared tools the member does not
+/// serve (the torori phantom defect, cured 2026-12-09: the
+/// DSP instrument list "(impact, wet_layer, friction, bed,
+/// room_tone)" and the comp layer sources "(file, generated,
+/// library, sfx)" were computed as nine declared tools).
 fn parenthetical_tools(desc: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = desc;
@@ -103,14 +122,23 @@ fn parenthetical_tools(desc: &str) -> Vec<String> {
             break;
         };
         let inner = &rest[open + 1..open + close];
+        let after = &rest[open + close + 1..];
         let candidates: Vec<&str> = inner.split(',').map(str::trim).collect();
         if !candidates.is_empty()
             && candidates
                 .iter()
                 .all(|c| is_tool_name(c.trim_end_matches('.')))
         {
-            for c in candidates {
-                out.push(c.trim_end_matches('.').to_string());
+            let names: Vec<String> = candidates
+                .iter()
+                .map(|c| c.trim_end_matches('.').to_string())
+                .collect();
+            let trailing = after.trim().trim_end_matches('.').trim().is_empty();
+            if trailing
+                || names.len() == 1
+                || names.iter().all(|n| n.contains('_'))
+            {
+                out.extend(names);
             }
         }
         rest = &rest[open + close + 1..];
@@ -534,5 +562,43 @@ mod tests {
         let tools = declared_tools(&card);
         assert_eq!(tools.len(), 2);
         assert!(tools.contains("x_one"));
+    }
+
+    #[test]
+    fn declared_tools_ignores_prose_parentheticals() {
+        // Regression fixture for the torori phantom defect: the
+        // dsp-sfx and comp-assembly descriptions enumerate the
+        // skills' *objects* in mid-prose parentheticals; only
+        // the trailing tool lists are declarations.
+        let card = json!({
+            "skills": [
+                {"id": "dsp-sfx", "name": "DSP SFX", "description": "Render deterministic DSP instruments (impact, wet_layer, friction, bed, room_tone) to 48 kHz master WAVs with manifests (torori_sfx_render)."},
+                {"id": "comp", "name": "Comp", "description": "Route C composition assembly: base plus gained/offset layers (file, generated, library, sfx), deterministic 48 kHz mix (torori_comp_assemble)."},
+                {"id": "gov", "name": "Gov", "description": "Governed enrolment: manifest-grade provenance required (source_workflow, record, date), the document must match a cell already in the tree."}
+            ]
+        });
+        let tools = declared_tools(&card);
+        assert_eq!(tools.len(), 2, "declared: {tools:?}");
+        assert!(tools.contains("torori_sfx_render"));
+        assert!(tools.contains("torori_comp_assemble"));
+    }
+
+    #[test]
+    fn declared_tools_keeps_mid_text_tool_lists() {
+        // The cure must not starve cards whose groups carry
+        // several lists per description: a mid-text list of
+        // compound snake_case names, and a single-name
+        // parenthetical, are both declarations.
+        let card = json!({
+            "skills": [
+                {"id": "cfg", "name": "Cfg", "description": "Parse, validate, plan, and apply configs (config_parse, config_validate, config_plan, config_apply). Planning is a pure dry run."},
+                {"id": "scene", "name": "Scene", "description": "Render a config as a 3D graph (scene3d) and run the composed positive control (selftest)."}
+            ]
+        });
+        let tools = declared_tools(&card);
+        assert_eq!(tools.len(), 6, "declared: {tools:?}");
+        assert!(tools.contains("config_parse"));
+        assert!(tools.contains("scene3d"));
+        assert!(tools.contains("selftest"));
     }
 }
