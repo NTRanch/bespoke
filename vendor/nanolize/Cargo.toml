@@ -1,0 +1,17 @@
+[package]
+name = "nanolize"
+version = "0.2.0"
+edition = "2021"
+description = "nano-freeze/1 verifier toolset: freeze, knock-out census, sentinel-pair verify, size census"
+license = "Apache-2.0"
+
+[lib]
+name = "nanolize"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nanolize"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 2

@@ -1,0 +1,67 @@
+{
+  "capabilities": {
+    "extensions": [
+      {
+        "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
+        "params": {
+          "generatedFrom": {
+            "date": "2026-12-09",
+            "generator": "bespoke 0.1.0",
+            "sourceCommit": "0000000"
+          },
+          "implementation": "rmcp",
+          "interface": "mcp",
+          "invocation": {
+            "args": [
+              "serve"
+            ],
+            "command": "/home/phaedrus/.local/share/pax/bespoke-build-20261208/selftest/opt/bespoke/bin/bespoke",
+            "protocolEra": "2026-07-28",
+            "transport": "stdio"
+          },
+          "registryName": "io.github.NTRanch/bespoke",
+          "tools": [
+            "card_regenerate",
+            "card_verify",
+            "drift_report",
+            "fleet_census",
+            "skill_census",
+            "skill_trim",
+            "skill_verify",
+            "tree_trim"
+          ]
+        },
+        "required": false,
+        "uri": "https://qompass.ai/extensions/mcp-interface/v1"
+      }
+    ],
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "description": "Bespoke — the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt members, verifies agent cards against live tools/list, regenerates cards from the live surface, censuses the NSFW-side skill corpus, and carries the nanolize trim surface (skill_trim / tree_trim).",
+  "name": "Bespoke",
+  "skills": [
+    {
+      "description": "card_regenerate: Rebuild one member's agent card from its LIVE surface (derivation clause): writes the /opt/<name>/specs/agent-card; card_verify: Verify one member's committed agent card against its live surface: connect with the fleet session discipline (discover-first where required, era-guard -32022 read correctly, _meta inside params), take the live tools/list, and diff field by field (identity, versions, invocation, tool set both directions); drift_report: Every disagreement as one list: card file-level disagreements and staleness, repo-standard tier gaps in member mirrors, malformed skills, and pass-voided trim records; with `live: true`, a live card_verify per installed MCP member is folded in; fleet_census: Call the NTRanch fleet roll: every member from bespoke's roster + the /opt layout (Bloch-filtered to the NTRanch side), with install state (installed | dir-empty | no-dir), binary list, server; skill_census: Census every skill in scope (the NTRanch mirrors' skills/ dirs + configured corpus roots): name, home, path, Agent Skills format verdict with issues, and trim state per skill; skill_trim: The nanolize freeze-trim pipeline over one NSFW-side skill (by name or path), in stages: census (token census per capability leaf, drafting a capabilities file from the skill's structure when none is supplied), propose (freeze-proposal with per-leaf eval coverage), freeze (knock-out census + freeze; a leaf no eval detects REFUSES the freeze, fail-closed, refusal surfaced verbatim), verify (a candidate tree against the freeze, with the delivery size report; verdicts in eval-grade confidence vocabulary); skill_verify: Verify one skill by name: Agent Skills format facts plus the surfaces it names — fleet tools it references (resolved to their owning members) and backticked tool-like tokens that resolve to nothing (candidate dead references); tree_trim: The same freeze-trim pipeline over an arbitrary NTRanch-side tree path: census, propose, freeze, verify, over caller-supplied or drafted capabilities (card_regenerate, card_verify, drift_report, fleet_census, skill_census, skill_trim, skill_verify, tree_trim).",
+      "id": "bespoke-surface",
+      "name": "bespoke surface",
+      "tags": [
+        "mcp"
+      ]
+    }
+  ],
+  "supportedInterfaces": [
+    {
+      "protocolBinding": "https://qompass.ai/extensions/mcp-interface/v1",
+      "protocolVersion": "1.0",
+      "url": "/home/phaedrus/.local/share/pax/bespoke-build-20261208/selftest/opt/bespoke/bin/bespoke"
+    }
+  ],
+  "version": "0.1.0"
+}

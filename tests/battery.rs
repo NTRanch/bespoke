@@ -1,0 +1,448 @@
+//! The gate battery: half validation, half adversarial, over
+//! fixture fleets. The sentinel pair lives here by name: a
+//! `sentinel-pass` member whose card exactly matches its fake
+//! live surface (verify MUST agree) and a `sentinel-fail`
+//! member whose card omits a served tool (verify MUST
+//! disagree, naming the tool). If either behaves otherwise,
+//! every other verdict in this battery is void.
+//!
+//! Bespoke-specific adversarial cases: the Bloch filter (a
+//! qompassai-registered /opt dir must never join bespoke's
+//! roll) and the trim fail-closed rule (a blind eval suite
+//! blocks the freeze with the crate's refusal verbatim).
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use bespoke::Config;
+use bespoke::client::{self, ClientFailure};
+use bespoke::ops;
+use bespoke::trim;
+
+const FAKE_SERVER: &str = r#"
+import sys, json
+tools = sys.argv[1].split(",") if len(sys.argv) > 1 and sys.argv[1] else []
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        req = json.loads(line)
+    except Exception:
+        continue
+    if "id" not in req:
+        continue
+    method = req.get("method", "")
+    if method == "server/discover":
+        # The real fleet's shape: serverInfo rides inside _meta.
+        result = {"supportedVersions": ["2026-07-28"],
+                  "_meta": {"io.modelcontextprotocol/serverInfo":
+                            {"name": "alpha", "version": "1.2.3"}}}
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}), flush=True)
+    elif method == "tools/list":
+        result = {"tools": [{"name": t, "description": "fake tool " + t,
+                             "inputSchema": {"type": "object"}} for t in tools]}
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}), flush=True)
+    elif method == "ping":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {}}), flush=True)
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"],
+                          "error": {"code": -32601, "message": "method not found"}}), flush=True)
+"#;
+
+const LEGACY_SERVER: &str = r#"
+import sys, json
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        req = json.loads(line)
+    except Exception:
+        continue
+    if "id" not in req:
+        continue
+    method = req.get("method", "")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"],
+                          "error": {"code": -32022, "message": "Unsupported protocol version",
+                                    "data": {"requested": "2026-07-28",
+                                             "supported": ["2025-06-18"]}}}), flush=True)
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": req["id"],
+                          "error": {"code": -32601, "message": "method not found"}}), flush=True)
+"#;
+
+const SILENT_SERVER: &str = "import time\ntime.sleep(30)\n";
+
+fn fixture_root(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("bespoke-battery-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn card_json(name: &str, version: &str, command: &str, args: &[&str], tools: &[&str]) -> String {
+    json!({
+        "name": name,
+        "description": format!("{name} fixture member."),
+        "version": version,
+        "capabilities": {"extensions": [{
+            "uri": "https://qompass.ai/extensions/mcp-interface/v1",
+            "required": false,
+            "description": "fixture",
+            "params": {
+                "implementation": "rmcp",
+                "interface": "mcp",
+                "invocation": {
+                    "command": command,
+                    "args": args,
+                    "transport": "stdio",
+                    "protocolEra": "2026-07-28",
+                },
+                "tools": tools,
+            },
+        }], "pushNotifications": false, "streaming": false},
+        "defaultInputModes": ["application/json"],
+        "defaultOutputModes": ["application/json"],
+        "skills": [],
+        "supportedInterfaces": [{
+            "url": command,
+            "protocolBinding": "https://qompass.ai/extensions/mcp-interface/v1",
+            "protocolVersion": "1.0",
+        }],
+    })
+    .to_string()
+}
+
+fn server_json(name: &str, version: &str) -> String {
+    json!({"name": name, "version": version}).to_string()
+}
+
+fn fixture_cfg(root: &Path, opt: PathBuf, roster: PathBuf) -> Config {
+    Config {
+        opt_root: opt,
+        roster_path: roster,
+        mirror_root: root.join("mirrors"),
+        skills_roots: vec![root.join("custom-skills")],
+        state_dir: root.join("state"),
+        home: root.to_path_buf(),
+    }
+}
+
+/// Build a fixture fleet: sentinel-pass, sentinel-fail, broken
+/// (malformed card), ghost (roster-only, no /opt dir), foreign
+/// (a qompassai-registered /opt dir — must be Bloch-filtered),
+/// and stray (unrostered but NTRanch-registered — admitted via
+/// opt-registry).
+fn build_fleet(tag: &str) -> (PathBuf, Config) {
+    let root = fixture_root(tag);
+    let opt = root.join("opt");
+    let fake = root.join("fake_server.py");
+    write(&fake, FAKE_SERVER);
+    let fake_str = fake.display().to_string();
+
+    // sentinel-pass: card declares exactly what the fake serves.
+    let sp = opt.join("sentinel-pass");
+    write(&sp.join("bin").join("sentinel-pass"), "#!/bin/sh\n");
+    write(
+        &sp.join("specs").join("agent-card.json"),
+        &card_json(
+            "Alpha",
+            "1.2.3",
+            "/usr/bin/python3",
+            &[&fake_str, "alpha_one,alpha_two"],
+            &["alpha_one", "alpha_two"],
+        ),
+    );
+    // sentinel-fail: card omits alpha_two, which the fake serves.
+    let sf = opt.join("sentinel-fail");
+    write(&sf.join("bin").join("sentinel-fail"), "#!/bin/sh\n");
+    write(
+        &sf.join("specs").join("agent-card.json"),
+        &card_json(
+            "Alpha",
+            "1.2.3",
+            "/usr/bin/python3",
+            &[&fake_str, "alpha_one,alpha_two"],
+            &["alpha_one"],
+        ),
+    );
+    // broken: malformed card JSON.
+    let br = opt.join("broken");
+    write(&br.join("bin").join("broken"), "#!/bin/sh\n");
+    write(&br.join("specs").join("agent-card.json"), "{not json");
+
+    // foreign: a qompassai-side member — bespoke must not see it.
+    let fo = opt.join("foreign");
+    write(&fo.join("bin").join("foreign"), "#!/bin/sh\n");
+    write(
+        &fo.join("specs").join("server.json"),
+        &server_json("io.github.qompassai/foreign", "9.9.9"),
+    );
+    write(
+        &fo.join("specs").join("agent-card.json"),
+        &card_json("Foreign", "9.9.9", "/bin/true", &[], &[]),
+    );
+
+    // stray: unrostered, NTRanch-registered — admitted.
+    let st = opt.join("stray");
+    write(&st.join("bin").join("stray"), "#!/bin/sh\n");
+    write(
+        &st.join("specs").join("server.json"),
+        &server_json("io.github.NTRanch/stray", "0.1.0"),
+    );
+
+    let roster = root.join("bespoke-roster.md");
+    write(
+        &roster,
+        "# ROSTER\n\n## 1. Per-member sections\n\n\
+         ### sentinel-pass — INSTALLED\n### sentinel-fail — INSTALLED\n\
+         ### broken — INSTALLED\n### ghost — QUEUED\n",
+    );
+    let cfg = fixture_cfg(&root, opt, roster);
+    (root, cfg)
+}
+
+// ---------- validation half ----------
+
+#[test]
+fn census_reads_the_fixture_fleet() {
+    let (_root, cfg) = build_fleet("census");
+    let report = ops::fleet_census(&cfg).unwrap();
+    // sentinel-pass, sentinel-fail, broken, ghost, stray = 5.
+    // `foreign` is Bloch-filtered out.
+    assert_eq!(report["member_count"], 5, "{report}");
+    let members = report["members"].as_array().unwrap();
+    let by_name = |n: &str| members.iter().find(|m| m["name"] == n).unwrap().clone();
+    assert_eq!(by_name("sentinel-pass")["card"]["state"], "present");
+    assert_eq!(by_name("broken")["card"]["state"], "malformed");
+    assert_eq!(by_name("ghost")["install_state"], "no-dir");
+    assert_eq!(by_name("stray")["roster_source"], "opt-registry");
+}
+
+#[test]
+fn sentinel_pass_member_agrees() {
+    let (_root, cfg) = build_fleet("pass");
+    let report = ops::card_verify(&cfg, &json!({"member": "sentinel-pass"})).unwrap();
+    assert_eq!(report["verdict"], "agree", "{report}");
+    assert_eq!(report["session"], "discover");
+}
+
+#[test]
+fn skill_census_validates_fixture_skills() {
+    let (root, cfg) = build_fleet("skills");
+    let good = root.join("custom-skills").join("local-alpha");
+    write(
+        &good.join("SKILL.md"),
+        "---\nname: local-alpha\ndescription: A fine fixture skill.\n---\nBody names `alpha_one`.\n",
+    );
+    let report = ops::skill_census(&cfg).unwrap();
+    assert_eq!(report["skill_count"], 1);
+    assert_eq!(report["malformed_count"], 0);
+    let verify = ops::skill_verify(&cfg, &json!({"skill": "local-alpha"})).unwrap();
+    assert_eq!(verify["verdict"], "well-formed");
+    assert_eq!(verify["referenced_tools"].as_array().unwrap().len(), 1);
+}
+
+// ---------- adversarial half ----------
+
+#[test]
+fn sentinel_fail_member_disagrees_and_names_the_tool() {
+    let (_root, cfg) = build_fleet("fail");
+    let report = ops::card_verify(&cfg, &json!({"member": "sentinel-fail"})).unwrap();
+    assert_eq!(report["verdict"], "disagree", "{report}");
+    let diffs = report["diffs"].as_array().unwrap();
+    assert!(
+        diffs
+            .iter()
+            .any(|d| d["field"] == "tool alpha_two" && d["verdict"] == "live-only"),
+        "{diffs:?}"
+    );
+}
+
+#[test]
+fn bloch_filter_keeps_the_foreign_member_off_the_roll() {
+    let (_root, cfg) = build_fleet("bloch");
+    let err = ops::card_verify(&cfg, &json!({"member": "foreign"})).unwrap_err();
+    assert_eq!(err.code, "BSP-NO-SUCH-MEMBER");
+}
+
+#[test]
+fn malformed_card_fails_closed() {
+    let (_root, cfg) = build_fleet("malformed");
+    let report = ops::card_verify(&cfg, &json!({"member": "broken"})).unwrap();
+    assert_eq!(report["verdict"], "unverifiable");
+}
+
+#[test]
+fn legacy_refusal_is_classified_not_retried() {
+    let root = fixture_root("legacy");
+    let script = root.join("legacy.py");
+    write(&script, LEGACY_SERVER);
+    let err = client::fetch_stdio(
+        "/usr/bin/python3",
+        &[script.display().to_string()],
+        Duration::from_secs(5),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, ClientFailure::RefusedLegacy { .. }),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn silent_server_times_out() {
+    let root = fixture_root("silent");
+    let script = root.join("silent.py");
+    write(&script, SILENT_SERVER);
+    let err = client::fetch_stdio(
+        "/usr/bin/python3",
+        &[script.display().to_string()],
+        Duration::from_millis(800),
+    )
+    .unwrap_err();
+    assert!(matches!(err, ClientFailure::Timeout(_)), "{err:?}");
+}
+
+#[test]
+fn skill_with_mismatched_name_is_malformed() {
+    let (root, cfg) = build_fleet("badskill");
+    let bad = root.join("custom-skills").join("local-wrong");
+    write(
+        &bad.join("SKILL.md"),
+        "---\nname: local-other\ndescription: Name does not match the directory.\n---\nBody.\n",
+    );
+    let report = ops::skill_census(&cfg).unwrap();
+    assert_eq!(report["malformed_count"], 1);
+}
+
+#[test]
+fn regenerate_refuses_missing_members() {
+    let (_root, cfg) = build_fleet("regen");
+    // ghost is not installed: typed refusal, not a panic.
+    let err = ops::card_regenerate(&cfg, &json!({"member": "ghost"})).unwrap_err();
+    assert_eq!(err.code, "BSP-NOT-INSTALLED");
+    // unknown member: typed refusal.
+    let err = ops::card_verify(&cfg, &json!({"member": "nobody"})).unwrap_err();
+    assert_eq!(err.code, "BSP-NO-SUCH-MEMBER");
+    let _: &Value = &json!(null);
+}
+
+// ---------- trim battery ----------
+
+const FIXTURE_SKILL_MD: &str = "---\nname: fixture-skill\ndescription: A fixture skill for the trim battery.\n---\n# Fixture skill\n\nCORE-MARKER: the core guidance leaf.\n\nSome guidance prose that a trim could tighten without losing the marker.\n";
+const FIXTURE_REF_MD: &str = "# Evaluation block\n\nEVAL-MARKER: the evaluation leaf.\n";
+const FIXTURE_CHECKS: &str = r#"
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+class TestCoreLeaf(unittest.TestCase):
+    def test_core_guide(self):
+        text = (ROOT / "SKILL.md").read_text()
+        self.assertIn("CORE-MARKER", text)
+
+class TestEvalLeaf(unittest.TestCase):
+    def test_eval_block(self):
+        text = (ROOT / "references" / "eval.md").read_text()
+        self.assertIn("EVAL-MARKER", text)
+"#;
+const BLIND_CHECKS: &str = r#"
+import unittest
+
+class TestNothing(unittest.TestCase):
+    def test_arithmetic(self):
+        self.assertEqual(1 + 1, 2)
+"#;
+const FIXTURE_CAPS: &str = r#"{
+  "capabilities": [
+    {"name": "core-guide", "paths": ["SKILL.md"],
+     "disable": {"action": "remove", "paths": ["SKILL.md"]}},
+    {"name": "eval-block", "paths": ["references/eval.md"],
+     "disable": {"action": "remove", "paths": ["references/eval.md"]}}
+  ],
+  "whitelist": [],
+  "checks_dir": "checks"
+}
+"#;
+
+fn build_trim_fixture(tag: &str, checks: &str) -> (PathBuf, Config, PathBuf) {
+    let (root, cfg) = build_fleet(tag);
+    let tree = root.join("fixture-skill");
+    write(&tree.join("SKILL.md"), FIXTURE_SKILL_MD);
+    write(&tree.join("references").join("eval.md"), FIXTURE_REF_MD);
+    write(&tree.join("checks").join("__init__.py"), "");
+    write(&tree.join("checks").join("test_skill.py"), checks);
+    let caps = root.join("caps.json");
+    write(&caps, FIXTURE_CAPS);
+    (root, cfg, tree)
+}
+
+#[test]
+fn trim_census_stage_runs() {
+    let (_root, cfg, tree) = build_trim_fixture("trimcensus", FIXTURE_CHECKS);
+    let report = trim::tree_trim(
+        &cfg,
+        &json!({"path": tree.display().to_string(), "stage": "census"}),
+    )
+    .unwrap();
+    assert_eq!(report["stage"], "census", "{report}");
+}
+
+#[test]
+fn trim_freeze_and_verify_end_to_end() {
+    let (root, cfg, tree) = build_trim_fixture("trimfull", FIXTURE_CHECKS);
+    let caps = root.join("caps.json");
+    let frozen = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": tree.display().to_string(),
+            "stage": "freeze",
+            "capabilities": caps.display().to_string(),
+        }),
+    )
+    .unwrap();
+    assert_eq!(frozen["stage"], "freeze", "{frozen}");
+    // The candidate is the same tree (identity trim): verify
+    // must succeed and record the verdict.
+    let verified = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": tree.display().to_string(),
+            "stage": "verify",
+            "capabilities": caps.display().to_string(),
+            "candidate": tree.display().to_string(),
+        }),
+    )
+    .unwrap();
+    assert_eq!(verified["stage"], "verify", "{verified}");
+    assert_eq!(verified["protocol_code"], 0, "{verified}");
+    let state = trim::trim_state_for(&cfg, &tree);
+    assert_eq!(state["state"], "trimmed-with-verdict", "{state}");
+}
+
+#[test]
+fn trim_freeze_refuses_a_blind_suite() {
+    let (root, cfg, tree) = build_trim_fixture("trimblind", BLIND_CHECKS);
+    let caps = root.join("caps.json");
+    let err = trim::tree_trim(
+        &cfg,
+        &json!({
+            "path": tree.display().to_string(),
+            "stage": "freeze",
+            "capabilities": caps.display().to_string(),
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "BSP-TRIM-REFUSED", "{err:?}");
+}

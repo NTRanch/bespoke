@@ -1,0 +1,224 @@
+//! The rmcp server: bespoke's eight tools over [`crate::ops`].
+//!
+//! Born on the fleet's standardized pattern (D-113): rmcp owns
+//! the envelope, the era guard (see `guard.rs`) owns the stdio
+//! front door, and this type owns the tools. The handler pins
+//! `supported_protocol_versions` to 2026-07-28, so
+//! `server/discover` advertises exactly one version and the SDK
+//! validates every request's `_meta` against it.
+//!
+//! Failure taxonomy (fleet-wide): params failures return as
+//! protocol errors (`-32602`); domain failures return as
+//! `isError` content carrying the stable `BSP-*` code as
+//! compact JSON. Success payloads are pretty JSON text content.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
+    Tool,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler};
+use serde_json::{Value, json};
+
+use crate::Config;
+use crate::ops;
+use crate::trim;
+
+const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manager, gunsmith's \
+    NSFW twin. It keeps the NTRanch-side /opt fleet's agent cards true against the live \
+    servers they describe: fleet_census calls the roll (every NTRanch member, install \
+    state, card state), card_verify diffs one member's committed card against its live \
+    tools/list field by field, card_regenerate rebuilds a card from the live surface (the \
+    one consequential write; the repo copy is staged, never committed), skill_census and \
+    skill_verify cover the NSFW-side skills, drift_report lists every disagreement as one \
+    roll of failures, and skill_trim / tree_trim run the nanolize freeze-trim pipeline \
+    (census, freeze-proposal, freeze, verify) over the NSFW side's own skills and trees. \
+    Bespoke holds no member state; its sources of record are its own roster, the \
+    members' cards, and the members themselves.";
+
+fn s() -> Value {
+    json!({"type": "string"})
+}
+
+fn b() -> Value {
+    json!({"type": "boolean"})
+}
+
+fn schema(props: &[(&str, Value)], required: &[&str]) -> serde_json::Map<String, Value> {
+    let mut map = serde_json::Map::new();
+    map.insert("type".to_string(), json!("object"));
+    let mut properties = serde_json::Map::new();
+    for (name, prop) in props {
+        properties.insert((*name).to_string(), prop.clone());
+    }
+    map.insert("properties".to_string(), Value::Object(properties));
+    if !required.is_empty() {
+        map.insert(
+            "required".to_string(),
+            Value::Array(required.iter().map(|r| json!(r)).collect()),
+        );
+    }
+    map.insert("additionalProperties".to_string(), json!(false));
+    map
+}
+
+fn trim_schema(target_prop: &str) -> serde_json::Map<String, Value> {
+    schema(
+        &[
+            (target_prop, s()),
+            ("stage", s()),
+            ("capabilities", s()),
+            ("candidate", s()),
+            ("freeze_dir", s()),
+            ("checks_dir", s()),
+        ],
+        &[target_prop],
+    )
+}
+
+fn tool_definitions() -> Vec<Tool> {
+    let specs: Vec<(&str, &str, serde_json::Map<String, Value>)> = vec![
+        (
+            "fleet_census",
+            "Call the NTRanch fleet roll: every member from bespoke's roster + the /opt layout (Bloch-filtered to the NTRanch side), with install state (installed | dir-empty | no-dir), binary list, server.json facts, and file-level card state (present | stale-suspect | missing | malformed | disagreeing) with reasons.",
+            schema(&[], &[]),
+        ),
+        (
+            "card_verify",
+            "Verify one member's committed agent card against its live surface: connect with the fleet session discipline (discover-first where required, era-guard -32022 read correctly, _meta inside params), take the live tools/list, and diff field by field (identity, versions, invocation, tool set both directions). CLI members are reported by their CLI surface, never spoken to as servers.",
+            schema(&[("member", s())], &["member"]),
+        ),
+        (
+            "card_regenerate",
+            "Rebuild one member's agent card from its LIVE surface (derivation clause): writes the /opt/<name>/specs/agent-card.json (previous kept as a dated .bak), re-stamps server.json where the member ships one, and stages the repo copy in the member's NTRanch mirror WITHOUT committing. Returns the field-level diff it made.",
+            schema(&[("member", s())], &["member"]),
+        ),
+        (
+            "skill_census",
+            "Census every skill in scope (the NTRanch mirrors' skills/ dirs + configured corpus roots): name, home, path, Agent Skills format verdict with issues, and trim state per skill.",
+            schema(&[], &[]),
+        ),
+        (
+            "skill_verify",
+            "Verify one skill by name: Agent Skills format facts plus the surfaces it names — fleet tools it references (resolved to their owning members) and backticked tool-like tokens that resolve to nothing (candidate dead references).",
+            schema(&[("skill", s())], &["skill"]),
+        ),
+        (
+            "drift_report",
+            "Every disagreement as one list: card file-level disagreements and staleness, repo-standard tier gaps in member mirrors, malformed skills, and pass-voided trim records; with `live: true`, a live card_verify per installed MCP member is folded in.",
+            schema(&[("live", b())], &[]),
+        ),
+        (
+            "skill_trim",
+            "The nanolize freeze-trim pipeline over one NSFW-side skill (by name or path), in stages: census (token census per capability leaf, drafting a capabilities file from the skill's structure when none is supplied), propose (freeze-proposal with per-leaf eval coverage), freeze (knock-out census + freeze; a leaf no eval detects REFUSES the freeze, fail-closed, refusal surfaced verbatim), verify (a candidate tree against the freeze, with the delivery size report; verdicts in eval-grade confidence vocabulary). Trimming is never automatic: each stage is its own call.",
+            trim_schema("skill"),
+        ),
+        (
+            "tree_trim",
+            "The same freeze-trim pipeline over an arbitrary NTRanch-side tree path: census, propose, freeze, verify, over caller-supplied or drafted capabilities. Trees carrying their own checks/ suite earn code-grade verdict vocabulary; the rest are eval-grade.",
+            trim_schema("path"),
+        ),
+    ];
+    specs
+        .into_iter()
+        .map(|(name, description, input_schema)| {
+            let mut tool = Tool::default();
+            tool.name = name.into();
+            tool.description = Some(description.into());
+            tool.input_schema = Arc::new(input_schema);
+            tool
+        })
+        .collect()
+}
+
+pub struct BespokeServer {
+    cfg: Config,
+}
+
+impl BespokeServer {
+    pub fn new(cfg: Config) -> Self {
+        BespokeServer { cfg }
+    }
+}
+
+fn dispatch(cfg: &Config, name: &str, args: &Value) -> ops::OpResult {
+    match name {
+        "fleet_census" => ops::fleet_census(cfg),
+        "card_verify" => ops::card_verify(cfg, args),
+        "card_regenerate" => ops::card_regenerate(cfg, args),
+        "skill_census" => ops::skill_census(cfg),
+        "skill_verify" => ops::skill_verify(cfg, args),
+        "drift_report" => ops::drift_report(cfg, args),
+        "skill_trim" => trim::skill_trim(cfg, args),
+        "tree_trim" => trim::tree_trim(cfg, args),
+        _ => Err(ops::Failure {
+            code: "BSP-PARAMS",
+            message: format!("unknown tool: {name}"),
+            is_params: true,
+        }),
+    }
+}
+
+impl ServerHandler for BespokeServer {
+    fn get_info(&self) -> InitializeResult {
+        let mut server_info = Implementation::default();
+        server_info.name = "bespoke".to_string();
+        server_info.version = env!("CARGO_PKG_VERSION").to_string();
+        let mut info = InitializeResult::default();
+        info.protocol_version = ProtocolVersion::V_2026_07_28;
+        info.capabilities = ServerCapabilities::builder().enable_tools().build();
+        info.server_info = server_info;
+        info.instructions = Some(INSTRUCTIONS.to_string());
+        info
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(&[ProtocolVersion::V_2026_07_28])
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult {
+            tools: tool_definitions(),
+            ..Default::default()
+        })
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let name = request.name.to_string();
+        let arguments = Value::Object(request.arguments.unwrap_or_default());
+        let cfg = self.cfg.clone();
+        let outcome = tokio::task::spawn_blocking(move || dispatch(&cfg, &name, &arguments)).await;
+        match outcome {
+            Ok(Ok(payload)) => Ok(CallToolResult::success(vec![ContentBlock::text(
+                serde_json::to_string_pretty(&payload).unwrap_or_default(),
+            )])
+            .into()),
+            Ok(Err(failure)) if failure.is_params => {
+                Err(ErrorData::invalid_params(failure.message, None))
+            }
+            Ok(Err(failure)) => Ok(CallToolResult::error(vec![ContentBlock::text(
+                serde_json::to_string(&json!({
+                    "error": {"code": failure.code, "message": failure.message}
+                }))
+                .unwrap_or_default(),
+            )])
+            .into()),
+            Err(join) => Err(ErrorData::internal_error(
+                format!("tool task failed: {join}"),
+                None,
+            )),
+        }
+    }
+}
