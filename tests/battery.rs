@@ -135,6 +135,7 @@ fn fixture_cfg(root: &Path, opt: PathBuf, roster: PathBuf) -> Config {
         opt_root: opt,
         roster_path: roster,
         mirror_root: root.join("mirrors"),
+        catalogue_root: root.join("boudoir"),
         skills_roots: vec![root.join("custom-skills")],
         trim_roots: vec![root.to_path_buf()],
         state_dir: root.join("state"),

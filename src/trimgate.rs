@@ -249,6 +249,7 @@ mod tests {
             opt_root: root.join("opt"),
             roster_path: root.join("roster.md"),
             mirror_root: root.join("mirrors"),
+            catalogue_root: root.join("boudoir"),
             skills_roots: vec![root.join("custom-skills")],
             trim_roots: vec![root.join("trim-roots")],
             state_dir: root.join("state"),

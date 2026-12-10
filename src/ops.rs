@@ -1,4 +1,4 @@
-//! The eight operations, shared verbatim by the MCP server,
+//! The eleven operations, shared verbatim by the MCP server,
 //! the CLI, and the TUI. Domain failures carry stable `BSP-*`
 //! codes as error content; malformed arguments are params
 //! failures (surfaced as `-32602` by the server face).
@@ -20,7 +20,7 @@ use crate::fleet::{self, Fleet, InstallState, Member};
 use crate::skills;
 use crate::trim;
 
-pub const OWN_TOOLS: [&str; 8] = [
+pub const OWN_TOOLS: [&str; 11] = [
     "fleet_census",
     "card_verify",
     "card_regenerate",
@@ -29,6 +29,9 @@ pub const OWN_TOOLS: [&str; 8] = [
     "drift_report",
     "skill_trim",
     "tree_trim",
+    "catalogue_status",
+    "catalogue_queue",
+    "catalogue_enrol",
 ];
 
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -599,4 +602,25 @@ pub fn drift_report(cfg: &Config, args: &Value) -> OpResult {
         "by_kind": by_kind,
         "entries": entries,
     }))
+}
+
+/// catalogue_status — the boudoir catalogue's read side:
+/// every entry with its pin, the update queue, the
+/// enrolment ledger's tail, and the writer-lock state
+/// (see [`crate::catalogue`]).
+pub fn catalogue_status(cfg: &Config) -> OpResult {
+    crate::catalogue::status(cfg)
+}
+
+/// catalogue_queue — queue a supersession for a boudoir
+/// catalogue entry (evaluate → queue; lanes land it).
+pub fn catalogue_queue(cfg: &Config, args: &Value) -> OpResult {
+    crate::catalogue::queue(cfg, args)
+}
+
+/// catalogue_enrol — land a queued supersession as a
+/// pin-move commit in the boudoir tree, with an
+/// enrolment-ledger entry.
+pub fn catalogue_enrol(cfg: &Config, args: &Value) -> OpResult {
+    crate::catalogue::enrol(cfg, args)
 }

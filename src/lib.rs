@@ -6,7 +6,11 @@
 //! agent card against its live tools/list, regenerates cards
 //! from the live surface, censuses the NSFW-side skill corpus,
 //! and carries the nanolize trim surface (`skill_trim` /
-//! `tree_trim`) at parity with gunsmith's v1.1 trim spec.
+//! `tree_trim`) at parity with gunsmith's v1.1 trim spec. It
+//! also carries the template-manager write path for the
+//! boudoir catalogue (`catalogue_status` / `catalogue_queue`
+//! / `catalogue_enrol`) — gunsmith's write-path mechanism
+//! mirrored onto boudoir's `boudoir-catalogue/1` shape.
 //!
 //! Bloch law is absolute here: bespoke's roster, census data,
 //! trim artefacts, and state live on the NTRanch side only. Its
@@ -24,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod card;
+pub mod catalogue;
 pub mod client;
 pub mod fleet;
 pub mod guard;
@@ -49,6 +54,12 @@ pub struct Config {
     pub roster_path: PathBuf,
     /// The one mirror root: `~/.GH/NTRanch`.
     pub mirror_root: PathBuf,
+    /// The boudoir catalogue tree: the catalogue write path
+    /// reads `catalogue/catalogue.json` under this root and
+    /// lands pin-move commits in its git tree
+    /// (`BESPOKE_CATALOGUE_ROOT` / `--catalogue-root`,
+    /// default the boudoir mirror under `mirror_root`).
+    pub catalogue_root: PathBuf,
     /// Extra skill corpus roots (dirs whose subdirectories are
     /// skills). The NTRanch mirrors' `skills/` dirs are always
     /// scanned in addition.
@@ -94,10 +105,14 @@ impl Config {
         let trim_roots = std::env::var_os("BESPOKE_TRIM_ROOTS")
             .map(|value| std::env::split_paths(&value).collect())
             .unwrap_or_default();
+        let catalogue_root = std::env::var("BESPOKE_CATALOGUE_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| mirror_root.join("boudoir"));
         Config {
             opt_root,
             roster_path,
             mirror_root,
+            catalogue_root,
             skills_roots: Vec::new(),
             trim_roots,
             state_dir,

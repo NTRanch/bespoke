@@ -134,10 +134,7 @@ fn parenthetical_tools(desc: &str) -> Vec<String> {
                 .map(|c| c.trim_end_matches('.').to_string())
                 .collect();
             let trailing = after.trim().trim_end_matches('.').trim().is_empty();
-            if trailing
-                || names.len() == 1
-                || names.iter().all(|n| n.contains('_'))
-            {
+            if trailing || names.len() == 1 || names.iter().all(|n| n.contains('_')) {
                 out.extend(names);
             }
         }
