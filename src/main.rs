@@ -7,6 +7,8 @@
 //!   is refused at the era guard with `-32022`.
 //! - `bespoke census | verify <member> | regenerate <member>
 //!   | skills | skill-verify <skill> | drift [--live]
+//!   | events | events-poll <event-name> [--member M]
+//!   [--cursor C] [--max-events N] [--max-age-ms N]
 //!   | skill-trim <skill> [--stage S] [--caps F]
 //!   [--candidate D] | tree-trim <path> [--stage S] ...
 //!   | catalogue | catalogue-queue <entry> <kind> <evidence>
@@ -31,6 +33,7 @@ use rmcp::transport::async_rw::AsyncRwTransport;
 use tokio::sync::Mutex;
 
 use bespoke::Config;
+use bespoke::events;
 use bespoke::guard;
 use bespoke::ops;
 use bespoke::server;
@@ -118,6 +121,8 @@ fn usage_fail(message: &str) -> ExitCode {
         "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--trim-root D] [--mirror-root D] \
          [--state-dir D] [--catalogue-root D] [serve | tui | census | verify <member> | \
          regenerate <member> | skills | skill-verify <skill> | drift [--live] | \
+         events | events-poll <event-name> [--member M] [--cursor C] [--max-events N] \
+         [--max-age-ms N] | \
          skill-trim <skill> [--stage S] [--caps F] [--candidate D] [--freeze-dir D] | \
          tree-trim <path> [--stage S] ... | catalogue | catalogue-queue <entry> <kind> \
          <evidence> [--summary TEXT] [--proposed-ref SHA] [--proposed-path PATH] | \
@@ -173,6 +178,40 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
         "drift" => {
             let live = args.iter().any(|a| a == "--live");
             ops::drift_report(&cfg, &serde_json::json!({"live": live}))
+        }
+        "events" => events::list_cli(&cfg, &serde_json::json!({})),
+        "events-poll" => {
+            let Some(name) = args.first() else {
+                return usage_fail("events-poll needs an event name (see: bespoke events)");
+            };
+            let mut payload = serde_json::json!({"name": name});
+            let mut j = 1;
+            while j < args.len() {
+                let Some(v) = args.get(j + 1) else {
+                    return usage_fail(&format!("{} needs a value", args[j]));
+                };
+                match args[j].as_str() {
+                    "--member" => {
+                        payload["arguments"] = serde_json::json!({"member": v});
+                    }
+                    "--cursor" => payload["cursor"] = serde_json::json!(v),
+                    "--max-events" => {
+                        let Ok(n) = v.parse::<u64>() else {
+                            return usage_fail("--max-events must be a positive integer");
+                        };
+                        payload["maxEvents"] = serde_json::json!(n);
+                    }
+                    "--max-age-ms" => {
+                        let Ok(n) = v.parse::<u64>() else {
+                            return usage_fail("--max-age-ms must be a non-negative integer");
+                        };
+                        payload["maxAgeMs"] = serde_json::json!(n);
+                    }
+                    other => return usage_fail(&format!("unknown events-poll flag: {other}")),
+                }
+                j += 2;
+            }
+            events::poll_cli(&cfg, &payload)
         }
         "skill-trim" => match args.first() {
             Some(skill) => match trim_args("skill", skill, &args[1..]) {

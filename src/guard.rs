@@ -21,9 +21,10 @@
 //!   connection and the process stay up, so a probe can continue
 //!   with modern frames
 //! - unknown methods → `-32601`, answered here; only
-//!   `server/discover`, `ping`, `tools/list`, and
-//!   shape-validated `tools/call` frames are forwarded to the
-//!   SDK
+//!   `server/discover`, `ping`, `tools/list`,
+//!   shape-validated `tools/call` frames, and the Events
+//!   extension's `events/list` / `events/poll` frames
+//!   (SEP-3415, poll mode) are forwarded to the SDK
 //! - notifications (no `id`) are dropped silently
 //!
 //! Forwarded frames pass through byte-for-byte except that a
@@ -169,7 +170,9 @@ fn classify(line: &[u8]) -> Action {
                 .map_or(Value::Null, |v| Value::String(v.to_string()));
             Action::Respond(unsupported_version_frame(id, requested))
         }
-        "server/discover" | "ping" | "tools/list" => Action::Forward(normalize_params(value)),
+        "server/discover" | "ping" | "tools/list" | "events/list" | "events/poll" => {
+            Action::Forward(normalize_params(value))
+        }
         "tools/call" => match validate_call(object) {
             Ok(()) => Action::Forward(value),
             Err(message) => Action::Respond(error_frame(id, INVALID_PARAMS, &message)),
@@ -454,6 +457,8 @@ mod tests {
             "{\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_projects\",\"arguments\":{},\"_meta\":{}}}",
             "{\"id\":4,\"method\":\"ping\"}",
+            "{\"id\":5,\"method\":\"events/list\",\"params\":{\"_meta\":{}}}",
+            "{\"id\":6,\"method\":\"events/poll\",\"params\":{\"name\":\"fleet.census.changed\",\"cursor\":null,\"_meta\":{}}}",
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}

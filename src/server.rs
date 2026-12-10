@@ -1,4 +1,6 @@
-//! The rmcp server: bespoke's eleven tools over [`crate::ops`].
+//! The rmcp server: bespoke's eleven tools over [`crate::ops`],
+//! plus the Events extension's two poll-mode methods
+//! (`events/list`, `events/poll`) over [`crate::events`].
 //!
 //! Born on the fleet's standardized pattern (D-113): rmcp owns
 //! the envelope, the era guard (see `guard.rs`) owns the stdio
@@ -16,15 +18,16 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
-    Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, CustomRequest,
+    CustomResult, ErrorCode, ExtensionCapabilities, Implementation, InitializeResult,
+    ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
 use crate::Config;
+use crate::events;
 use crate::ops;
 use crate::trim;
 
@@ -42,7 +45,10 @@ const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manag
     catalogue_queue queues a supersession with the gates it requires; catalogue_enrol \
     lands it as a pin-move commit in the boudoir tree. \
     Bespoke holds no member state; its sources of record are its own roster, the \
-    members' cards, and the members themselves.";
+    members' cards, and the members themselves. \
+    It also serves the Events extension (io.modelcontextprotocol/events, SEP-3415) \
+    in poll mode: events/list names fleet.census.changed and fleet.drift.transition, \
+    and events/poll delivers them from a durable, cursor-resumable log.";
 
 fn s() -> Value {
     json!({"type": "string"})
@@ -211,7 +217,14 @@ impl ServerHandler for BespokeServer {
         server_info.version = env!("CARGO_PKG_VERSION").to_string();
         let mut info = InitializeResult::default();
         info.protocol_version = ProtocolVersion::V_2026_07_28;
-        info.capabilities = ServerCapabilities::builder().enable_tools().build();
+        let mut capabilities = ServerCapabilities::builder().enable_tools().build();
+        // The Events extension (SEP-3415), poll mode: advertised
+        // with an empty settings object — support declared, no
+        // list-change notifications (the event type set is static).
+        let mut extensions = ExtensionCapabilities::new();
+        extensions.insert(events::EXTENSION_ID.to_string(), serde_json::Map::new());
+        capabilities.extensions = Some(extensions);
+        info.capabilities = capabilities;
         info.server_info = server_info;
         info.instructions = Some(INSTRUCTIONS.to_string());
         info
@@ -219,6 +232,44 @@ impl ServerHandler for BespokeServer {
 
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
         Cow::Borrowed(&[ProtocolVersion::V_2026_07_28])
+    }
+
+    /// The Events extension's methods arrive as custom requests
+    /// (rmcp has no typed shape for extension methods). Poll mode
+    /// only: `events/stream` and `events/subscribe` are refused
+    /// with the same method-not-found the SDK's default returns,
+    /// which is the spec's fallback for modes a server does not
+    /// offer.
+    async fn on_custom_request(
+        &self,
+        request: CustomRequest,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CustomResult, ErrorData> {
+        let method = request.method.clone();
+        match method.as_str() {
+            "events/list" | "events/poll" => {
+                let cfg = self.cfg.clone();
+                let params = request.params.unwrap_or(Value::Null);
+                let is_list = method == "events/list";
+                let outcome = tokio::task::spawn_blocking(move || {
+                    if is_list {
+                        events::list(&cfg, &params)
+                    } else {
+                        events::poll(&cfg, &params)
+                    }
+                })
+                .await;
+                match outcome {
+                    Ok(Ok(payload)) => Ok(CustomResult::new(payload)),
+                    Ok(Err(e)) => Err(ErrorData::new(ErrorCode(e.code), e.message, e.data)),
+                    Err(join) => Err(ErrorData::internal_error(
+                        format!("events task failed: {join}"),
+                        None,
+                    )),
+                }
+            }
+            _ => Err(ErrorData::new(ErrorCode::METHOD_NOT_FOUND, method, None)),
+        }
     }
 
     async fn list_tools(
