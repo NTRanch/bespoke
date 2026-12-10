@@ -192,8 +192,7 @@ pub fn card_verify(cfg: &Config, args: &Value) -> OpResult {
             "card_reasons": member.card.reasons,
         }));
     }
-    let interface = member.card.interface.as_deref().unwrap_or("");
-    if interface == "cli" {
+    if member.card.is_cli() {
         return Ok(cli_surface_report(&member));
     }
     let live = fetch_live(&member)?;
@@ -304,7 +303,7 @@ pub fn card_regenerate(cfg: &Config, args: &Value) -> OpResult {
             ),
         ));
     }
-    if member.card.interface.as_deref() == Some("cli") {
+    if member.card.is_cli() {
         return Err(Failure::domain(
             "BSP-CLI",
             format!(

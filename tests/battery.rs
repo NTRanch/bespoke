@@ -308,6 +308,58 @@ fn drift_live_folds_in_live_disagreement_for_mcp_members() {
 }
 
 #[test]
+fn cli_kind_card_with_transport_routes_to_the_cli_surface() {
+    // F1 follow-on (consolidation, 2026-12-10): a CLI-kind card
+    // that also carries an invocation transport. The parser fills
+    // `interface` transport-first ("stdio"), so the pre-cure
+    // `interface == "cli"` tests in card_verify / card_regenerate
+    // misroute this card to the live MCP path. On the kind axis
+    // it must take the CLI surface, and regenerate must refuse
+    // with BSP-CLI.
+    let root = fixture_root("clikind");
+    let opt = root.join("opt");
+    let member = opt.join("cli-carrier");
+    write(&member.join("bin").join("cli-carrier"), "#!/bin/sh\n");
+    let card = json!({
+        "name": "CliCarrier",
+        "description": "cli-carrier fixture member.",
+        "version": "0.1.0",
+        "capabilities": {"extensions": [{
+            "uri": "https://qompass.ai/extensions/cli-interface/v1",
+            "required": false,
+            "description": "fixture",
+            "params": {
+                "interface": "cli",
+                "invocation": {
+                    "command": "/bin/true",
+                    "args": [],
+                    "transport": "stdio",
+                },
+                "tools": [],
+            },
+        }], "pushNotifications": false, "streaming": false},
+        "defaultInputModes": ["application/json"],
+        "defaultOutputModes": ["application/json"],
+        "skills": [],
+        "supportedInterfaces": [],
+    });
+    write(
+        &member.join("specs").join("agent-card.json"),
+        &card.to_string(),
+    );
+    let roster = root.join("bespoke-roster.md");
+    write(
+        &roster,
+        "# ROSTER\n\n## 1. Per-member sections\n\n### cli-carrier \u{2014} INSTALLED\n",
+    );
+    let cfg = fixture_cfg(&root, opt, roster);
+    let report = ops::card_verify(&cfg, &json!({"member": "cli-carrier"})).unwrap();
+    assert_eq!(report["verdict"], "cli-surface", "{report}");
+    let err = ops::card_regenerate(&cfg, &json!({"member": "cli-carrier"})).unwrap_err();
+    assert_eq!(err.code, "BSP-CLI");
+}
+
+#[test]
 fn bloch_filter_keeps_the_foreign_member_off_the_roll() {
     let (_root, cfg) = build_fleet("bloch");
     let err = ops::card_verify(&cfg, &json!({"member": "foreign"})).unwrap_err();

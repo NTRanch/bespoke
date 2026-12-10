@@ -78,6 +78,15 @@ impl CardFacts {
     pub fn is_mcp(&self) -> bool {
         self.kind.as_deref() == Some("mcp")
     }
+
+    /// Whether the card declares a CLI member (kind "cli").
+    /// The kind-axis counterpart of `is_mcp`: kind tests belong
+    /// on `kind`, never on the transport-carrying `interface`
+    /// field (the F1 trap, extended to the cli axis by the
+    /// consolidation landing, 2026-12-10).
+    pub fn is_cli(&self) -> bool {
+        self.kind.as_deref() == Some("cli")
+    }
 }
 
 #[derive(Debug, Clone)]
