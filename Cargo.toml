@@ -1,6 +1,6 @@
 [package]
 name = "bespoke"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Bespoke — the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt fleet, verifies each member's agent card against its live tools/list, regenerates cards from the live surface, censuses the NSFW-side skills, and carries the nanolize trim surface (skill_trim / tree_trim) at parity with gunsmith's v1.1 spec. Modern MCP era only (2026-07-28)."
