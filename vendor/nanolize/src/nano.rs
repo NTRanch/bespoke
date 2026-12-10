@@ -403,6 +403,17 @@ fn find_ran_count(text: &str) -> Option<usize> {
     None
 }
 
+/// The suite child's environment is this allowlist, never the
+/// caller's full environment: a check suite is code the pipeline
+/// executes, and it inherits nothing it does not need — no
+/// `PYTHONPATH`, no `LD_PRELOAD`, no credential the operator's
+/// shell happened to carry. `PATH` is kept so the interpreter
+/// and its helpers resolve; `HOME` / `TMPDIR` and the locale
+/// names are a suite's ordinary working context. (Defence in
+/// depth behind bespoke's trim gate, 2026-12-09; sandboxing
+/// the child is a named remainder, not claimed here.)
+const SUITE_ENV_ALLOWLIST: [&str; 6] = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"];
+
 /// Run the check suite in `root`; returns (results, meta). A parsed
 /// count that disagrees with the runner's own "Ran N" count means the
 /// harness output could not be fully read — callers must treat that
@@ -428,9 +439,14 @@ pub fn run_suite(
         ]
     });
     assert!(!cmd.is_empty(), "runner command must not be empty");
-    let mut child = Command::new(&cmd[0])
-        .args(&cmd[1..])
-        .current_dir(root)
+    let mut command = Command::new(&cmd[0]);
+    command.args(&cmd[1..]).current_dir(root).env_clear();
+    for name in SUITE_ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let mut child = command
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
