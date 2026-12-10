@@ -21,9 +21,11 @@
 //!   connection and the process stay up, so a probe can continue
 //!   with modern frames
 //! - unknown methods → `-32601`, answered here; only
-//!   `server/discover`, `ping`, `tools/list`, and
-//!   shape-validated `tools/call` frames are forwarded to the
-//!   SDK
+//!   `server/discover`, `ping`, `tools/list`, `resources/list`,
+//!   and shape-validated `tools/call` / `resources/read` frames
+//!   are forwarded to the SDK (the two resource methods arrived
+//!   with the MCP Apps surface, SEP-1865: the dashboard is a
+//!   `ui://` resource)
 //! - notifications (no `id`) are dropped silently
 //!
 //! Forwarded frames pass through byte-for-byte except that a
@@ -169,8 +171,14 @@ fn classify(line: &[u8]) -> Action {
                 .map_or(Value::Null, |v| Value::String(v.to_string()));
             Action::Respond(unsupported_version_frame(id, requested))
         }
-        "server/discover" | "ping" | "tools/list" => Action::Forward(normalize_params(value)),
+        "server/discover" | "ping" | "tools/list" | "resources/list" => {
+            Action::Forward(normalize_params(value))
+        }
         "tools/call" => match validate_call(object) {
+            Ok(()) => Action::Forward(value),
+            Err(message) => Action::Respond(error_frame(id, INVALID_PARAMS, &message)),
+        },
+        "resources/read" => match validate_read(object) {
             Ok(()) => Action::Forward(value),
             Err(message) => Action::Respond(error_frame(id, INVALID_PARAMS, &message)),
         },
@@ -190,6 +198,20 @@ fn normalize_params(mut value: Value) -> Value {
         }
     }
     value
+}
+
+/// Shape-check a `resources/read` frame: the params contract
+/// applied to the resource methods — a read without a string
+/// `uri` gets a `-32602` here instead of dying inside the
+/// SDK's typed parser.
+fn validate_read(object: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let Some(params) = object.get("params").filter(|p| p.is_object()) else {
+        return Err("resources/read requires a uri".to_string());
+    };
+    match params.get("uri").and_then(Value::as_str) {
+        Some(uri) if !uri.is_empty() => Ok(()),
+        _ => Err("resources/read requires a uri".to_string()),
+    }
 }
 
 /// Shape-check a `tools/call` frame against the params
@@ -412,7 +434,7 @@ mod tests {
 
     #[test]
     fn unknown_methods_are_method_not_found() {
-        match classify_str("{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"resources/list\"}") {
+        match classify_str("{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"prompts/list\"}") {
             Action::Respond(f) => {
                 assert_eq!(f["error"]["code"], METHOD_NOT_FOUND);
                 assert_eq!(f["error"]["message"], "method not found");
@@ -448,12 +470,31 @@ mod tests {
     }
 
     #[test]
+    fn malformed_reads_get_baseline_params_errors() {
+        for frame in [
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{}}",
+            "{\"id\":1,\"method\":\"resources/read\"}",
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{\"uri\":7}}",
+        ] {
+            match classify_str(frame) {
+                Action::Respond(f) => {
+                    assert_eq!(f["error"]["code"], INVALID_PARAMS);
+                    assert_eq!(f["error"]["message"], "resources/read requires a uri");
+                }
+                other => panic!("expected respond for {frame}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn valid_modern_frames_forward() {
         for frame in [
             "{\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{}}}",
             "{\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_projects\",\"arguments\":{},\"_meta\":{}}}",
             "{\"id\":4,\"method\":\"ping\"}",
+            "{\"id\":5,\"method\":\"resources/list\",\"params\":{\"_meta\":{}}}",
+            "{\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://bespoke/census-dashboard\",\"_meta\":{}}}",
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}
