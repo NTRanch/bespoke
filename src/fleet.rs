@@ -59,8 +59,25 @@ pub struct CardFacts {
     pub state: String,
     pub reasons: Vec<String>,
     pub value: Option<Value>,
-    /// stdio | cli | socket-activated | … (from the card)
+    /// The invocation TRANSPORT (stdio | socket-activated | ...),
+    /// read transport-first from the card -- or, for a card with
+    /// no invocation transport, its declared kind. This field
+    /// answers "how do you reach it", never "what kind is it":
+    /// testing it against kind values ("mcp" / "cli") is the
+    /// F1 defect (see `kind`).
     pub interface: Option<String>,
+    /// The card's interface KIND (mcp | cli), from the card's
+    /// own kind declarations -- see `card_kind`. Kept separate
+    /// from `interface` (the transport) so a kind test can
+    /// never silently degrade into a transport test again.
+    pub kind: Option<String>,
+}
+
+impl CardFacts {
+    /// Whether the card declares an MCP member (kind "mcp").
+    pub fn is_mcp(&self) -> bool {
+        self.kind.as_deref() == Some("mcp")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -260,6 +277,51 @@ fn file_mtime(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
 }
 
+/// Kind fallback when no readable card declares a kind: an
+/// /opt-registered server.json marks an MCP server (the
+/// heuristic drift_report's repo-tier check already used).
+fn kind_fallback(server_json: &Option<Value>) -> Option<String> {
+    server_json.as_ref().map(|_| "mcp".to_string())
+}
+
+/// The card's interface KIND -- "mcp" or "cli" -- from the
+/// places the card itself declares kind, in order: the
+/// extension entry's uri (card::MCP_EXTENSION_URI /
+/// card::CLI_EXTENSION_URI), then the params' `interface`
+/// field (the generator writes "mcp"; CLI cards are authored
+/// with "cli"). When the card declares neither,
+/// `kind_fallback` applies.
+///
+/// This exists because `CardFacts.interface` cannot carry the
+/// kind: the parser fills it transport-first
+/// (`params.invocation.transport`), so on every generated
+/// card it holds "stdio" / "socket-activated", never "mcp".
+/// drift_report's live fold-in gated on `interface == "mcp"`
+/// and therefore never fired on any real card (finding F1,
+/// 2026-12-10).
+fn card_kind(value: &Value, server_json: &Option<Value>) -> Option<String> {
+    let ext = value
+        .get("capabilities")
+        .and_then(|c| c.get("extensions"))
+        .and_then(Value::as_array)
+        .and_then(|a| a.first());
+    if let Some(uri) = ext.and_then(|e| e.get("uri")).and_then(Value::as_str) {
+        if uri == crate::card::MCP_EXTENSION_URI {
+            return Some("mcp".to_string());
+        }
+        if uri == crate::card::CLI_EXTENSION_URI {
+            return Some("cli".to_string());
+        }
+    }
+    if let Some(kind) = crate::card::extension_params(value)
+        .and_then(|p| p.get("interface"))
+        .and_then(Value::as_str)
+    {
+        return Some(kind.to_string());
+    }
+    kind_fallback(server_json)
+}
+
 /// File-level card checks (the census's view; live disagreement
 /// is card_verify's deeper check).
 fn card_facts(opt_dir: &Path, bins: &[String], server_json: &Option<Value>) -> CardFacts {
@@ -271,6 +333,7 @@ fn card_facts(opt_dir: &Path, bins: &[String], server_json: &Option<Value>) -> C
             reasons: vec!["no specs/agent-card.json".to_string()],
             value: None,
             interface: None,
+            kind: kind_fallback(server_json),
         };
     }
     let value = match read_json(&path) {
@@ -282,6 +345,7 @@ fn card_facts(opt_dir: &Path, bins: &[String], server_json: &Option<Value>) -> C
                 reasons: vec![e],
                 value: None,
                 interface: None,
+                kind: kind_fallback(server_json),
             };
         }
     };
@@ -299,6 +363,7 @@ fn card_facts(opt_dir: &Path, bins: &[String], server_json: &Option<Value>) -> C
                 .and_then(Value::as_str)
                 .map(str::to_string)
         });
+    let kind = card_kind(&value, server_json);
     // Invocation paths named in the card must exist.
     if let Some(cmd) = params
         .and_then(|p| p.get("invocation"))
@@ -356,6 +421,7 @@ fn card_facts(opt_dir: &Path, bins: &[String], server_json: &Option<Value>) -> C
         reasons,
         value: Some(value),
         interface,
+        kind,
     }
 }
 
