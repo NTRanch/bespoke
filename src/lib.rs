@@ -49,9 +49,13 @@ pub struct Config {
     pub roster_path: PathBuf,
     /// The one mirror root: `~/.GH/NTRanch`.
     pub mirror_root: PathBuf,
-    /// Extra skill corpus roots (dirs whose subdirectories are
-    /// skills). The NTRanch mirrors' `skills/` dirs are always
-    /// scanned in addition.
+    /// Skill corpus roots (dirs whose subdirectories are
+    /// skills). The default is the shared estate corpus,
+    /// `~/workspace/custom-skills` — the same tree gunsmith
+    /// censuses by default (Owner ruling 2026-12-10: bespoke's
+    /// default skills scope aligns with gunsmith's);
+    /// `--skills-root` adds more. The NTRanch mirrors'
+    /// `skills/` dirs are always scanned in addition.
     pub skills_roots: Vec<PathBuf>,
     /// Extra operator-declared roots for the trim gate: a trim
     /// tree must canonicalise under the mirror root, a skills
@@ -91,6 +95,7 @@ impl Config {
                     _ => home.join(".local").join("share").join("bespoke"),
                 }
             });
+        let skills_roots = vec![home.join("workspace").join("custom-skills")];
         let trim_roots = std::env::var_os("BESPOKE_TRIM_ROOTS")
             .map(|value| std::env::split_paths(&value).collect())
             .unwrap_or_default();
@@ -98,7 +103,7 @@ impl Config {
             opt_root,
             roster_path,
             mirror_root,
-            skills_roots: Vec::new(),
+            skills_roots,
             trim_roots,
             state_dir,
             home,
