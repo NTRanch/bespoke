@@ -8,14 +8,18 @@
 //! - `bespoke census | verify <member> | regenerate <member>
 //!   | skills | skill-verify <skill> | drift [--live]
 //!   | skill-trim <skill> [--stage S] [--caps F]
-//!   [--candidate D] | tree-trim <path> [--stage S] ...`:
+//!   [--candidate D] | tree-trim <path> [--stage S] ...
+//!   | catalogue | catalogue-queue <entry> <kind> <evidence>
+//!   [--summary TEXT] [--proposed-ref SHA]
+//!   [--proposed-path PATH] | catalogue-enrol <queue-id>
+//!   <new-ref> --gate <gate>=<evidence>...`:
 //!   the CLI, printing the same JSON the tools return.
 //! - `bespoke tui`: the ratatui roll-call.
 //!
 //! Fleet roots resolve from the environment (see
 //! `bespoke::Config`) or flags: `--opt-root`, `--roster`,
 //! `--skills-root` (repeatable), `--mirror-root`,
-//! `--state-dir`.
+//! `--state-dir`, `--catalogue-root`.
 
 #![forbid(unsafe_code)]
 
@@ -83,6 +87,13 @@ fn main() -> ExitCode {
                 };
                 cfg.state_dir = v.into();
             }
+            "--catalogue-root" => {
+                i += 1;
+                let Some(v) = argv.get(i) else {
+                    return usage_fail("--catalogue-root needs a value");
+                };
+                cfg.catalogue_root = v.into();
+            }
             other => rest.push(other.to_string()),
         }
         i += 1;
@@ -105,9 +116,12 @@ fn usage_fail(message: &str) -> ExitCode {
     eprintln!("bespoke: {message}");
     eprintln!(
         "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--trim-root D] [--mirror-root D] \
-         [--state-dir D] [serve | tui | census | verify <member> | regenerate <member> | \
-         skills | skill-verify <skill> | drift [--live] | skill-trim <skill> [--stage S] \
-         [--caps F] [--candidate D] [--freeze-dir D] | tree-trim <path> [--stage S] ...]"
+         [--state-dir D] [--catalogue-root D] [serve | tui | census | verify <member> | \
+         regenerate <member> | skills | skill-verify <skill> | drift [--live] | \
+         skill-trim <skill> [--stage S] [--caps F] [--candidate D] [--freeze-dir D] | \
+         tree-trim <path> [--stage S] ... | catalogue | catalogue-queue <entry> <kind> \
+         <evidence> [--summary TEXT] [--proposed-ref SHA] [--proposed-path PATH] | \
+         catalogue-enrol <queue-id> <new-ref> --gate <gate>=<evidence>...]"
     );
     ExitCode::from(2)
 }
@@ -174,6 +188,72 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
             },
             None => return usage_fail("tree-trim needs a path"),
         },
+        "catalogue" => ops::catalogue_status(&cfg),
+        "catalogue-queue" => {
+            let (Some(entry), Some(kind), Some(evidence)) =
+                (args.first(), args.get(1), args.get(2))
+            else {
+                return usage_fail("catalogue-queue needs an entry, a change kind, and evidence");
+            };
+            let mut payload = serde_json::json!({
+                "entry": entry, "kind": kind, "evidence": evidence,
+            });
+            let mut j = 3;
+            while j < args.len() {
+                match args[j].as_str() {
+                    "--summary" => {
+                        let Some(v) = args.get(j + 1) else {
+                            return usage_fail("--summary needs a value");
+                        };
+                        payload["summary"] = serde_json::json!(v);
+                        j += 2;
+                    }
+                    "--proposed-ref" => {
+                        let Some(v) = args.get(j + 1) else {
+                            return usage_fail("--proposed-ref needs a value");
+                        };
+                        payload["proposed_ref"] = serde_json::json!(v);
+                        j += 2;
+                    }
+                    "--proposed-path" => {
+                        let Some(v) = args.get(j + 1) else {
+                            return usage_fail("--proposed-path needs a value");
+                        };
+                        payload["proposed_path"] = serde_json::json!(v);
+                        j += 2;
+                    }
+                    other => return usage_fail(&format!("unknown catalogue-queue flag: {other}")),
+                }
+            }
+            ops::catalogue_queue(&cfg, &payload)
+        }
+        "catalogue-enrol" => {
+            let (Some(queue_id), Some(new_ref)) = (args.first(), args.get(1)) else {
+                return usage_fail("catalogue-enrol needs a queue id and a new ref");
+            };
+            let mut evidence = serde_json::Map::new();
+            let mut j = 2;
+            while j < args.len() {
+                if args[j] != "--gate" {
+                    return usage_fail("catalogue-enrol accepts only --gate <gate>=<evidence>");
+                }
+                let Some(pair) = args.get(j + 1) else {
+                    return usage_fail("--gate needs a <gate>=<evidence> value");
+                };
+                let Some((gate, text)) = pair.split_once('=') else {
+                    return usage_fail("--gate value must be <gate>=<evidence>");
+                };
+                evidence.insert(gate.to_string(), serde_json::json!(text));
+                j += 2;
+            }
+            ops::catalogue_enrol(
+                &cfg,
+                &serde_json::json!({
+                    "queue_id": queue_id, "new_ref": new_ref,
+                    "gate_evidence": evidence,
+                }),
+            )
+        }
         other => return usage_fail(&format!("unknown command: {other}")),
     };
     match result {

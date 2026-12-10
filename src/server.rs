@@ -1,4 +1,4 @@
-//! The rmcp server: bespoke's eight tools over [`crate::ops`].
+//! The rmcp server: bespoke's eleven tools over [`crate::ops`].
 //!
 //! Born on the fleet's standardized pattern (D-113): rmcp owns
 //! the envelope, the era guard (see `guard.rs`) owns the stdio
@@ -36,7 +36,11 @@ const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manag
     one consequential write; the repo copy is staged, never committed), skill_census and \
     skill_verify cover the NSFW-side skills, drift_report lists every disagreement as one \
     roll of failures, and skill_trim / tree_trim run the nanolize freeze-trim pipeline \
-    (census, freeze-proposal, freeze, verify) over the NSFW side's own skills and trees. \
+    (census, freeze-proposal, freeze, verify) over the NSFW side's own skills and trees, \
+    and the catalogue_* tools carry the template-manager write path for the boudoir \
+    catalogue: catalogue_status reads entries, queue, and enrolment ledger; \
+    catalogue_queue queues a supersession with the gates it requires; catalogue_enrol \
+    lands it as a pin-move commit in the boudoir tree. \
     Bespoke holds no member state; its sources of record are its own roster, the \
     members' cards, and the members themselves.";
 
@@ -122,6 +126,40 @@ fn tool_definitions() -> Vec<Tool> {
             "The same freeze-trim pipeline over an arbitrary NTRanch-side tree path: census, propose, freeze, verify, over caller-supplied or drafted capabilities. Trees carrying their own checks/ suite earn code-grade verdict vocabulary; the rest are eval-grade.",
             trim_schema("path"),
         ),
+        (
+            "catalogue_status",
+            "The boudoir catalogue's read side: every catalogue entry with its freeze-hash pin, the update queue (each entry carrying the gates a landing must evidence — the gate-handoff shape lanes consume), the enrolment ledger's count and tail, and the writer-lock state.",
+            schema(&[], &[]),
+        ),
+        (
+            "catalogue_queue",
+            "Queue a supersession for one boudoir catalogue entry (evaluate → queue; nothing in the catalogue tree changes). Kinds: pin-bump, payload-change, source-update, docs-pack, header-licence — each carries its required gates. `evidence` names the census finding behind the update. A pending entry needs `proposed_path`. A proposal whose content hashes to the current pin is refused as an in-place edit (BSP-CAT-INPLACE).",
+            schema(
+                &[
+                    ("entry", s()),
+                    ("kind", s()),
+                    ("evidence", s()),
+                    ("summary", s()),
+                    ("proposed_ref", s()),
+                    ("proposed_path", s()),
+                    ("proposed_sha", s()),
+                    ("in_place", b()),
+                ],
+                &["entry", "kind", "evidence"],
+            ),
+        ),
+        (
+            "catalogue_enrol",
+            "Land a queued supersession: the catalogue entry's freeze-hash pin moves to the hash of its document at `new_ref`, as a pin-move commit in the boudoir tree, with an enrolment-ledger entry. Requires evidence for every gate the queue entry names (BSP-CAT-GATE-EVIDENCE), a catalogue still at the queued base pin (BSP-CAT-STALE-BASE), and a new_ref whose entry document exists and parses (BSP-CAT-REF-INVALID). Bespoke never runs a gate itself.",
+            schema(
+                &[
+                    ("queue_id", s()),
+                    ("new_ref", s()),
+                    ("gate_evidence", json!({"type": "object"})),
+                ],
+                &["queue_id", "new_ref", "gate_evidence"],
+            ),
+        ),
     ];
     specs
         .into_iter()
@@ -155,6 +193,9 @@ fn dispatch(cfg: &Config, name: &str, args: &Value) -> ops::OpResult {
         "drift_report" => ops::drift_report(cfg, args),
         "skill_trim" => trim::skill_trim(cfg, args),
         "tree_trim" => trim::tree_trim(cfg, args),
+        "catalogue_status" => ops::catalogue_status(cfg),
+        "catalogue_queue" => ops::catalogue_queue(cfg, args),
+        "catalogue_enrol" => ops::catalogue_enrol(cfg, args),
         _ => Err(ops::Failure {
             code: "BSP-PARAMS",
             message: format!("unknown tool: {name}"),

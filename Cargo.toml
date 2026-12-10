@@ -1,6 +1,6 @@
 [package]
 name = "bespoke"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Bespoke — the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt fleet, verifies each member's agent card against its live tools/list, regenerates cards from the live surface, censuses the NSFW-side skills, and carries the nanolize trim surface (skill_trim / tree_trim) at parity with gunsmith's v1.1 spec. Modern MCP era only (2026-07-28)."
@@ -13,6 +13,9 @@ categories = ["command-line-utilities", "development-tools"]
 rmcp = { version = "=3.8.0", default-features = false, features = ["server"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# Freeze hashes for the boudoir catalogue write path: SHA-256
+# over the canonical byte form (boudoir FORMATS.md).
+sha2 = "0.10"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 ratatui = "0.29"
 crossterm = "0.28"
