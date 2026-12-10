@@ -23,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app;
 pub mod card;
 pub mod client;
 pub mod fleet;
