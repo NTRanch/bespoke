@@ -517,7 +517,7 @@ pub fn drift_report(cfg: &Config, args: &Value) -> OpResult {
                     "detail": "base tier: .ai/ missing in mirror",
                 }));
             }
-            let is_mcp = m.card.interface.as_deref() == Some("mcp") || m.server_json.is_some();
+            let is_mcp = m.card.is_mcp();
             if is_mcp {
                 if !mirror.join("server.json").exists() {
                     entries.push(json!({
@@ -535,11 +535,13 @@ pub fn drift_report(cfg: &Config, args: &Value) -> OpResult {
                 }
             }
         }
-        // Live verification fold-in.
-        if live
-            && m.install_state == InstallState::Installed
-            && m.card.interface.as_deref() == Some("mcp")
-        {
+        // Live verification fold-in. The gate is the card's
+        // KIND (is_mcp), never its transport: this gate used
+        // to test `interface == "mcp"`, but the parser fills
+        // that field with the invocation transport, so the
+        // fold-in never fired on a real card (finding F1,
+        // 2026-12-10).
+        if live && m.install_state == InstallState::Installed && m.card.is_mcp() {
             match card_verify(cfg, &json!({"member": m.name})) {
                 Ok(report) => {
                     if report.get("verdict").and_then(Value::as_str) == Some("disagree") {

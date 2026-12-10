@@ -275,6 +275,39 @@ fn sentinel_fail_member_disagrees_and_names_the_tool() {
 }
 
 #[test]
+fn drift_live_folds_in_live_disagreement_for_mcp_members() {
+    // F1 regression (2026-12-10): fixture cards carry the
+    // generated-card shape -- kind in params (`interface:
+    // "mcp"`), transport in the invocation (`transport:
+    // "stdio"`). The drift live fold-in must engage on the
+    // KIND: sentinel-fail's live surface disagrees with its
+    // card, so a card-live entry names it; sentinel-pass
+    // agrees, so none does. On the pre-cure code the fold-in
+    // gated on the transport field and produced no card-live
+    // entries at all.
+    let (_root, cfg) = build_fleet("drift-live");
+    let report = ops::drift_report(&cfg, &json!({"live": true})).unwrap();
+    let live_members: Vec<&str> = report["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "card-live")
+        .map(|e| e["member"].as_str().unwrap())
+        .collect();
+    assert_eq!(live_members, ["sentinel-fail"], "{report}");
+    // Without `live`, the fold-in stays off entirely.
+    let report = ops::drift_report(&cfg, &json!({"live": false})).unwrap();
+    assert!(
+        report["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["kind"] != "card-live"),
+        "{report}"
+    );
+}
+
+#[test]
 fn bloch_filter_keeps_the_foreign_member_off_the_roll() {
     let (_root, cfg) = build_fleet("bloch");
     let err = ops::card_verify(&cfg, &json!({"member": "foreign"})).unwrap_err();
