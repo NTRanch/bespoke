@@ -315,15 +315,17 @@ impl ServerHandler for BespokeServer {
             let cfg = self.cfg.clone();
             let outcome = tokio::task::spawn_blocking(move || app::render_dashboard(&cfg)).await;
             return match outcome {
-                Ok(Ok(html)) => Ok(ReadResourceResult::new(vec![
-                    ResourceContents::TextResourceContents {
-                        uri: app::DASHBOARD_URI.to_string(),
-                        mime_type: Some(app::APP_MIME_TYPE.to_string()),
-                        text: html,
-                        meta: Some(app::resource_ui_meta()),
-                    },
-                ])
-                .into()),
+                Ok(Ok(html)) => {
+                    Ok(
+                        ReadResourceResult::new(vec![ResourceContents::TextResourceContents {
+                            uri: app::DASHBOARD_URI.to_string(),
+                            mime_type: Some(app::APP_MIME_TYPE.to_string()),
+                            text: html,
+                            meta: Some(app::resource_ui_meta()),
+                        }])
+                        .into(),
+                    )
+                }
                 Ok(Err(failure)) => Err(ErrorData::internal_error(failure.message, None)),
                 Err(join) => Err(ErrorData::internal_error(
                     format!("render task failed: {join}"),

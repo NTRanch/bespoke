@@ -175,9 +175,7 @@ fn classify(line: &[u8]) -> Action {
             Action::Respond(unsupported_version_frame(id, requested))
         }
         "server/discover" | "ping" | "tools/list" | "resources/list" | "events/list"
-        | "events/poll" | "skills/list" | "skills/get" => {
-            Action::Forward(normalize_params(value))
-        }
+        | "events/poll" | "skills/list" | "skills/get" => Action::Forward(normalize_params(value)),
         "tools/call" => match validate_call(object) {
             Ok(()) => Action::Forward(value),
             Err(message) => Action::Respond(error_frame(id, INVALID_PARAMS, &message)),
@@ -522,7 +520,6 @@ mod tests {
             "{\"id\":9,\"method\":\"resources/read\",\"params\":{\"uri\":\"skill://local-demo/SKILL.md\",\"_meta\":{}}}",
             "{\"id\":10,\"method\":\"skills/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":11,\"method\":\"skills/get\",\"params\":{\"uri\":\"skill://local-demo/SKILL.md\",\"_meta\":{}}}",
-
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}
