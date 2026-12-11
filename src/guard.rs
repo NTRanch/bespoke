@@ -25,7 +25,9 @@
 //!   and shape-validated `tools/call` / `resources/read` frames
 //!   are forwarded to the SDK (the two resource methods arrived
 //!   with the MCP Apps surface, SEP-1865: the dashboard is a
-//!   `ui://` resource)
+//!   `ui://` resource), and the Events extension's
+//!   `events/list` / `events/poll` frames (SEP-3415, poll mode)
+//!   are forwarded to the SDK
 //! - notifications (no `id`) are dropped silently
 //!
 //! Forwarded frames pass through byte-for-byte except that a
@@ -171,7 +173,8 @@ fn classify(line: &[u8]) -> Action {
                 .map_or(Value::Null, |v| Value::String(v.to_string()));
             Action::Respond(unsupported_version_frame(id, requested))
         }
-        "server/discover" | "ping" | "tools/list" | "resources/list" => {
+        "server/discover" | "ping" | "tools/list" | "resources/list" | "events/list"
+        | "events/poll" => {
             Action::Forward(normalize_params(value))
         }
         "tools/call" => match validate_call(object) {
@@ -495,6 +498,8 @@ mod tests {
             "{\"id\":4,\"method\":\"ping\"}",
             "{\"id\":5,\"method\":\"resources/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://bespoke/census-dashboard\",\"_meta\":{}}}",
+            "{\"id\":7,\"method\":\"events/list\",\"params\":{\"_meta\":{}}}",
+            "{\"id\":8,\"method\":\"events/poll\",\"params\":{\"name\":\"fleet.census.changed\",\"cursor\":null,\"_meta\":{}}}",
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}
