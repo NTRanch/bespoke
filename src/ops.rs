@@ -470,6 +470,46 @@ pub fn skill_verify(cfg: &Config, args: &Value) -> OpResult {
     Ok(skills::verify(cfg, facts))
 }
 
+/// The base-tier agent-home check (.agents cutover, Phase 3).
+///
+/// The standard home is `.agents/` carrying its memory tree
+/// (`.agents/memory/`). A mirror passes when it carries that
+/// standard shape, or when it carries BOTH `.agents/` and `.ai/`
+/// (dual presence is transitional: the sweep merges the trees,
+/// so it is not a defect). A mirror carrying ONLY `.ai/` is not
+/// "missing" — it is legacy-pending-sweep, a distinct finding
+/// kind. A mirror whose `.agents/` exists but lacks the memory
+/// tree (and carries no `.ai/`) does NOT pass as standard: it
+/// reports the missing memory tree. A mirror carrying neither
+/// keeps the missing finding, reworded to name `.agents/`.
+pub fn agents_tier_entry(member: &str, mirror: &Path) -> Option<Value> {
+    let agents = mirror.join(".agents");
+    let ai = mirror.join(".ai");
+    let standard = agents.join("memory").is_dir() || (agents.is_dir() && ai.is_dir());
+    if standard {
+        return None;
+    }
+    if ai.is_dir() {
+        return Some(json!({
+            "kind": "repo-tier-legacy",
+            "member": member,
+            "detail": "base tier: .ai/ present without a standard .agents/ home - legacy-pending-sweep",
+        }));
+    }
+    if agents.is_dir() {
+        return Some(json!({
+            "kind": "repo-tier",
+            "member": member,
+            "detail": "base tier: .agents/memory missing in mirror",
+        }));
+    }
+    Some(json!({
+        "kind": "repo-tier",
+        "member": member,
+        "detail": "base tier: .agents/ missing in mirror",
+    }))
+}
+
 /// drift_report — every disagreement as one list. File-level
 /// by default; `live: true` folds in a card_verify per
 /// installed MCP member. Trim records fold in always: a
@@ -507,12 +547,8 @@ pub fn drift_report(cfg: &Config, args: &Value) -> OpResult {
                     "detail": "base tier: AGENTS.md missing in mirror",
                 }));
             }
-            if !mirror.join(".ai").exists() {
-                entries.push(json!({
-                    "kind": "repo-tier",
-                    "member": m.name,
-                    "detail": "base tier: .ai/ missing in mirror",
-                }));
+            if let Some(entry) = agents_tier_entry(&m.name, &mirror) {
+                entries.push(entry);
             }
             let is_mcp = m.card.interface.as_deref() == Some("mcp") || m.server_json.is_some();
             if is_mcp {
