@@ -495,8 +495,10 @@ pub fn build_card(
 }
 
 /// Stamp (or re-stamp) a server.json with the generated-from
-/// provenance object (repo standard §5). Version follows the
-/// live surface when known.
+/// provenance object (repo standard §5). Both the top-level
+/// version and `packages[0].version` follow the live surface
+/// when known, so the package entry cannot drift from the
+/// binary that was actually inspected.
 pub fn stamp_server_json(
     existing: &Value,
     live: &LiveSurface,
@@ -508,6 +510,14 @@ pub fn stamp_server_json(
     let mut out = existing.clone();
     if !live.server_version.is_empty() {
         out["version"] = json!(live.server_version);
+        if let Some(package) = out
+            .get_mut("packages")
+            .and_then(Value::as_array_mut)
+            .and_then(|packages| packages.first_mut())
+            .and_then(Value::as_object_mut)
+        {
+            package.insert("version".to_string(), json!(live.server_version));
+        }
     }
     let key = format!("{registry_name}/generated-from");
     let stamp = json!({
@@ -597,5 +607,90 @@ mod tests {
         assert!(tools.contains("config_parse"));
         assert!(tools.contains("scene3d"));
         assert!(tools.contains("selftest"));
+    }
+
+    fn live_with_version(version: &str) -> LiveSurface {
+        LiveSurface {
+            server_name: "netorare".to_string(),
+            server_version: version.to_string(),
+            protocol_version: "2025-06-18".to_string(),
+            session: "initialize".to_string(),
+            transport: "stdio".to_string(),
+            invoked_command: "/opt/netorare/bin/netorare".to_string(),
+            invoked_args: Vec::new(),
+            socket_path: None,
+            tools: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn stamp_restamps_package_version_from_live() {
+        // The netorare finding (TASKS-BUILD-RECORD, 2026-12-10):
+        // regeneration restamped the top-level version from the
+        // live binary but carried packages[0].version from the
+        // seed, so the pair drifted until corrected by hand in
+        // three copies. The stamp must source BOTH version fields
+        // from the live surface.
+        let sj = json!({
+            "name": "io.github.NTRanch/netorare",
+            "version": "0.4.0",
+            "packages": [{
+                "identifier": "netorare",
+                "registryType": "cargo",
+                "transport": {"type": "stdio"},
+                "version": "0.4.0"
+            }]
+        });
+        let live = live_with_version("0.6.0");
+        let out = stamp_server_json(
+            &sj,
+            &live,
+            "io.github.NTRanch/netorare",
+            "abc1234",
+            "2026-12-10",
+            "bespoke test",
+        );
+        assert_eq!(out["version"], json!("0.6.0"));
+        assert_eq!(out["packages"][0]["version"], json!("0.6.0"));
+    }
+
+    #[test]
+    fn stamp_without_live_version_leaves_versions_untouched() {
+        // No live surface, no invention: both version fields keep
+        // the seed values rather than being rewritten or dropped.
+        let sj = json!({
+            "name": "io.github.NTRanch/netorare",
+            "version": "0.4.0",
+            "packages": [{"identifier": "netorare", "registryType": "cargo", "version": "0.4.0"}]
+        });
+        let live = live_with_version("");
+        let out = stamp_server_json(
+            &sj,
+            &live,
+            "io.github.NTRanch/netorare",
+            "abc1234",
+            "2026-12-10",
+            "bespoke test",
+        );
+        assert_eq!(out["version"], json!("0.4.0"));
+        assert_eq!(out["packages"][0]["version"], json!("0.4.0"));
+    }
+
+    #[test]
+    fn stamp_without_packages_still_restamps_top_level() {
+        // Members whose server.json carries no packages array
+        // (bespoke itself) stamp exactly as before.
+        let sj = json!({"name": "io.github.NTRanch/bespoke", "version": "0.3.0"});
+        let live = live_with_version("0.4.0");
+        let out = stamp_server_json(
+            &sj,
+            &live,
+            "io.github.NTRanch/bespoke",
+            "abc1234",
+            "2026-12-10",
+            "bespoke test",
+        );
+        assert_eq!(out["version"], json!("0.4.0"));
+        assert!(out.get("packages").is_none());
     }
 }
