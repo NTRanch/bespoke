@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-09",
-            "generator": "bespoke 0.1.0",
-            "sourceCommit": "unknown"
+            "date": "2026-12-10",
+            "generator": "bespoke 0.3.0",
+            "sourceCommit": "115d338"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -23,6 +23,9 @@
           "tools": [
             "card_regenerate",
             "card_verify",
+            "catalogue_enrol",
+            "catalogue_queue",
+            "catalogue_status",
             "drift_report",
             "fleet_census",
             "skill_census",
@@ -54,6 +57,14 @@
       "tags": [
         "mcp"
       ]
+    },
+    {
+      "description": "catalogue_enrol: Land a queued supersession: the catalogue entry's freeze-hash pin moves to the hash of its document at `new_ref`, as a pin-move commit in the boudoir tree, with an enrolment-ledger entry; catalogue_queue: Queue a supersession for one boudoir catalogue entry (catalogue_enrol, catalogue_queue, catalogue_status).",
+      "id": "bespoke-surface",
+      "name": "bespoke surface",
+      "tags": [
+        "mcp"
+      ]
     }
   ],
   "supportedInterfaces": [
@@ -63,5 +74,5 @@
       "url": "/opt/bespoke/bin/bespoke"
     }
   ],
-  "version": "0.1.0"
+  "version": "0.3.0"
 }

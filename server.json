@@ -2,12 +2,12 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "io.github.NTRanch/bespoke/generated-from": {
-        "date": "2026-12-09",
-        "generator": "bespoke 0.1.0",
-        "sourceCommit": "unknown"
+        "date": "2026-12-10",
+        "generator": "bespoke 0.3.0",
+        "sourceCommit": "115d338"
       }
     }
   },
   "name": "io.github.NTRanch/bespoke",
-  "version": "0.1.0"
+  "version": "0.3.0"
 }
