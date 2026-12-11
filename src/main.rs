@@ -6,7 +6,8 @@
 //!   open with `server/discover`, legacy `initialize` contact
 //!   is refused at the era guard with `-32022`.
 //! - `bespoke census | verify <member> | regenerate <member>
-//!   | skills | skill-verify <skill> | drift [--live]
+//!   | skills | skill-verify <skill> | skills-list
+//!   [--cursor C] | skills-get <uri> | drift [--live]
 //!   | events | events-poll <event-name> [--member M]
 //!   [--cursor C] [--max-events N] [--max-age-ms N]
 //!   | skill-trim <skill> [--stage S] [--caps F]
@@ -37,6 +38,7 @@ use bespoke::events;
 use bespoke::guard;
 use bespoke::ops;
 use bespoke::server;
+use bespoke::skillserve;
 use bespoke::trim;
 
 const DUPLEX_BUFFER_BYTES: usize = 1024 * 1024;
@@ -120,7 +122,8 @@ fn usage_fail(message: &str) -> ExitCode {
     eprintln!(
         "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--trim-root D] [--mirror-root D] \
          [--state-dir D] [--catalogue-root D] [serve | tui | census | verify <member> | \
-         regenerate <member> | skills | skill-verify <skill> | drift [--live] | \
+         regenerate <member> | skills | skill-verify <skill> | skills-list [--cursor C] | \
+         skills-get <uri> | drift [--live] | \
          events | events-poll <event-name> [--member M] [--cursor C] [--max-events N] \
          [--max-age-ms N] | \
          skill-trim <skill> [--stage S] [--caps F] [--candidate D] [--freeze-dir D] | \
@@ -174,6 +177,21 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
         "skill-verify" => match args.first() {
             Some(skill) => ops::skill_verify(&cfg, &serde_json::json!({"skill": skill})),
             None => return usage_fail("skill-verify needs a skill name"),
+        },
+        "skills-list" => {
+            let mut params = serde_json::json!({});
+            match args {
+                [] => {}
+                [flag, value] if flag == "--cursor" => {
+                    params["cursor"] = serde_json::json!(value);
+                }
+                _ => return usage_fail("skills-list takes [--cursor C]"),
+            }
+            skillserve::list_cli(&cfg, &params)
+        }
+        "skills-get" => match args.first() {
+            Some(uri) => skillserve::get_cli(&cfg, &serde_json::json!({"uri": uri})),
+            None => return usage_fail("skills-get needs a skill URI"),
         },
         "drift" => {
             let live = args.iter().any(|a| a == "--live");

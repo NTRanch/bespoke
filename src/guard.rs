@@ -27,7 +27,8 @@
 //!   with the MCP Apps surface, SEP-1865: the dashboard is a
 //!   `ui://` resource), and the Events extension's
 //!   `events/list` / `events/poll` frames (SEP-3415, poll mode)
-//!   are forwarded to the SDK
+//!   and the Skills extension's `skills/list` / `skills/get`
+//!   frames (SEP-2640) are forwarded to the SDK
 //! - notifications (no `id`) are dropped silently
 //!
 //! Forwarded frames pass through byte-for-byte except that a
@@ -174,7 +175,7 @@ fn classify(line: &[u8]) -> Action {
             Action::Respond(unsupported_version_frame(id, requested))
         }
         "server/discover" | "ping" | "tools/list" | "resources/list" | "events/list"
-        | "events/poll" => {
+        | "events/poll" | "skills/list" | "skills/get" => {
             Action::Forward(normalize_params(value))
         }
         "tools/call" => match validate_call(object) {
@@ -447,6 +448,24 @@ mod tests {
     }
 
     #[test]
+    fn malformed_reads_get_baseline_params_errors() {
+        for frame in [
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{}}",
+            "{\"id\":2,\"method\":\"resources/read\"}",
+            "{\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"\"}}",
+            "{\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":42}}",
+        ] {
+            match classify_str(frame) {
+                Action::Respond(f) => {
+                    assert_eq!(f["error"]["code"], INVALID_PARAMS);
+                    assert_eq!(f["error"]["message"], "resources/read requires a uri");
+                }
+                other => panic!("expected respond for {frame}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn malformed_calls_get_baseline_params_errors() {
         for (frame, message) in [
             (
@@ -500,6 +519,10 @@ mod tests {
             "{\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://bespoke/census-dashboard\",\"_meta\":{}}}",
             "{\"id\":7,\"method\":\"events/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":8,\"method\":\"events/poll\",\"params\":{\"name\":\"fleet.census.changed\",\"cursor\":null,\"_meta\":{}}}",
+            "{\"id\":9,\"method\":\"resources/read\",\"params\":{\"uri\":\"skill://local-demo/SKILL.md\",\"_meta\":{}}}",
+            "{\"id\":10,\"method\":\"skills/list\",\"params\":{\"_meta\":{}}}",
+            "{\"id\":11,\"method\":\"skills/get\",\"params\":{\"uri\":\"skill://local-demo/SKILL.md\",\"_meta\":{}}}",
+
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}

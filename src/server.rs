@@ -1,6 +1,9 @@
 //! The rmcp server: bespoke's eleven tools over [`crate::ops`],
 //! plus the Events extension's two poll-mode methods
-//! (`events/list`, `events/poll`) over [`crate::events`].
+//! (`events/list`, `events/poll`) over [`crate::events`] and
+//! the Skills extension's delivery surface (`skills/list`,
+//! `skills/get`, and the skill namespace's `resources/list` /
+//! `resources/read`) over [`crate::skillserve`].
 //!
 //! Born on the fleet's standardized pattern (D-113): rmcp owns
 //! the envelope, the era guard (see `guard.rs`) owns the stdio
@@ -37,6 +40,7 @@ use crate::Config;
 use crate::app;
 use crate::events;
 use crate::ops;
+use crate::skillserve;
 use crate::trim;
 
 const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manager, gunsmith's \
@@ -58,7 +62,11 @@ const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manag
     support io.modelcontextprotocol/ui; the text census is complete without it. \
     It also serves the Events extension (io.modelcontextprotocol/events, SEP-3415) \
     in poll mode: events/list names fleet.census.changed and fleet.drift.transition, \
-    and events/poll delivers them from a durable, cursor-resumable log.";
+    and events/poll delivers them from a durable, cursor-resumable log. \
+    It also serves the Skills extension (io.modelcontextprotocol/skills, SEP-2640): \
+    skills/list and skills/get deliver the census's well-formed skills with their \
+    complete frontmatter and a SHA-256 file manifest, and the files themselves \
+    are readable as skill:// resources via resources/read.";
 
 fn s() -> Value {
     json!({"type": "string"})
@@ -240,6 +248,11 @@ impl ServerHandler for BespokeServer {
         // with an empty settings object — support declared, no
         // list-change notifications (the event type set is static).
         extensions.insert(events::EXTENSION_ID.to_string(), serde_json::Map::new());
+        // The Skills extension (SEP-2640): advertised with an
+        // empty settings object — support declared, no optional
+        // features (directoryRead stays off). The resources
+        // capability the extension depends on is enabled above.
+        extensions.insert(skillserve::EXTENSION_ID.to_string(), serde_json::Map::new());
         capabilities.extensions = Some(extensions);
         info.capabilities = capabilities;
         info.server_info = server_info;
@@ -251,12 +264,94 @@ impl ServerHandler for BespokeServer {
         Cow::Borrowed(&[ProtocolVersion::V_2026_07_28])
     }
 
-    /// The Events extension's methods arrive as custom requests
-    /// (rmcp has no typed shape for extension methods). Poll mode
-    /// only: `events/stream` and `events/subscribe` are refused
-    /// with the same method-not-found the SDK's default returns,
-    /// which is the spec's fallback for modes a server does not
-    /// offer.
+    /// The composed resource listing: the skill namespace's
+    /// files (SEP-2640 Resource Mapping — every file of every
+    /// served skill), with the Apps dashboard riding the first
+    /// page. Pagination rides the same cursor the skills
+    /// methods use; a cursor belongs to the skills pagination,
+    /// so cursored pages carry skill files only.
+    async fn list_resources(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        let first_page = request.as_ref().and_then(|p| p.cursor.as_ref()).is_none();
+        let params = match request.and_then(|p| p.cursor) {
+            Some(cursor) => json!({"cursor": cursor}),
+            None => json!({}),
+        };
+        let cfg = self.cfg.clone();
+        let outcome =
+            tokio::task::spawn_blocking(move || skillserve::list_resources(&cfg, &params)).await;
+        match outcome {
+            Ok(Ok((mut resources, next_cursor))) => {
+                if first_page {
+                    resources.insert(0, app::dashboard_resource());
+                }
+                Ok(ListResourcesResult {
+                    resources,
+                    next_cursor,
+                    ..Default::default()
+                })
+            }
+            Ok(Err(e)) => Err(ErrorData::new(ErrorCode(e.code), e.message, e.data)),
+            Err(join) => Err(ErrorData::internal_error(
+                format!("resources task failed: {join}"),
+                None,
+            )),
+        }
+    }
+
+    /// One resource's contents: the Apps dashboard is rendered
+    /// live; skill files move via this method too (SEP-2640:
+    /// file bytes move via `resources/read`; unknown URIs are
+    /// `-32602`).
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ReadResourceResponse, ErrorData> {
+        if request.uri == app::DASHBOARD_URI {
+            let cfg = self.cfg.clone();
+            let outcome = tokio::task::spawn_blocking(move || app::render_dashboard(&cfg)).await;
+            return match outcome {
+                Ok(Ok(html)) => Ok(ReadResourceResult::new(vec![
+                    ResourceContents::TextResourceContents {
+                        uri: app::DASHBOARD_URI.to_string(),
+                        mime_type: Some(app::APP_MIME_TYPE.to_string()),
+                        text: html,
+                        meta: Some(app::resource_ui_meta()),
+                    },
+                ])
+                .into()),
+                Ok(Err(failure)) => Err(ErrorData::internal_error(failure.message, None)),
+                Err(join) => Err(ErrorData::internal_error(
+                    format!("render task failed: {join}"),
+                    None,
+                )),
+            };
+        }
+        let cfg = self.cfg.clone();
+        let uri = request.uri.clone();
+        let outcome = tokio::task::spawn_blocking(move || skillserve::read(&cfg, &uri)).await;
+        match outcome {
+            Ok(Ok(contents)) => Ok(ReadResourceResult::new(vec![contents]).into()),
+            Ok(Err(e)) => Err(ErrorData::new(ErrorCode(e.code), e.message, e.data)),
+            Err(join) => Err(ErrorData::internal_error(
+                format!("read task failed: {join}"),
+                None,
+            )),
+        }
+    }
+
+    /// The extensions' methods arrive as custom requests (rmcp
+    /// has no typed shape for extension methods). The Events
+    /// extension is poll mode only: `events/stream` and
+    /// `events/subscribe` are refused with the same
+    /// method-not-found the SDK's default returns, which is the
+    /// spec's fallback for modes a server does not offer. A
+    /// method this server does not implement gets the same
+    /// method-not-found.
     async fn on_custom_request(
         &self,
         request: CustomRequest,
@@ -285,6 +380,27 @@ impl ServerHandler for BespokeServer {
                     )),
                 }
             }
+            "skills/list" | "skills/get" => {
+                let cfg = self.cfg.clone();
+                let params = request.params.unwrap_or(Value::Null);
+                let is_list = method == "skills/list";
+                let outcome = tokio::task::spawn_blocking(move || {
+                    if is_list {
+                        skillserve::list(&cfg, &params)
+                    } else {
+                        skillserve::get(&cfg, &params)
+                    }
+                })
+                .await;
+                match outcome {
+                    Ok(Ok(payload)) => Ok(CustomResult::new(payload)),
+                    Ok(Err(e)) => Err(ErrorData::new(ErrorCode(e.code), e.message, e.data)),
+                    Err(join) => Err(ErrorData::internal_error(
+                        format!("skills task failed: {join}"),
+                        None,
+                    )),
+                }
+            }
             _ => Err(ErrorData::new(ErrorCode::METHOD_NOT_FOUND, method, None)),
         }
     }
@@ -298,50 +414,6 @@ impl ServerHandler for BespokeServer {
             tools: tool_definitions(),
             ..Default::default()
         })
-    }
-
-    async fn list_resources(
-        &self,
-        _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<ListResourcesResult, ErrorData> {
-        Ok(ListResourcesResult {
-            resources: vec![app::dashboard_resource()],
-            ..Default::default()
-        })
-    }
-
-    async fn read_resource(
-        &self,
-        request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<rmcp::model::ReadResourceResponse, ErrorData> {
-        if request.uri != app::DASHBOARD_URI {
-            return Err(ErrorData::invalid_params(
-                format!("unknown resource: {}", request.uri),
-                None,
-            ));
-        }
-        let cfg = self.cfg.clone();
-        let outcome = tokio::task::spawn_blocking(move || app::render_dashboard(&cfg)).await;
-        match outcome {
-            Ok(Ok(html)) => {
-                Ok(
-                    ReadResourceResult::new(vec![ResourceContents::TextResourceContents {
-                        uri: app::DASHBOARD_URI.to_string(),
-                        mime_type: Some(app::APP_MIME_TYPE.to_string()),
-                        text: html,
-                        meta: Some(app::resource_ui_meta()),
-                    }])
-                    .into(),
-                )
-            }
-            Ok(Err(failure)) => Err(ErrorData::internal_error(failure.message, None)),
-            Err(join) => Err(ErrorData::internal_error(
-                format!("render task failed: {join}"),
-                None,
-            )),
-        }
     }
 
     async fn call_tool(
