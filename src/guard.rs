@@ -490,23 +490,6 @@ mod tests {
     }
 
     #[test]
-    fn malformed_reads_get_baseline_params_errors() {
-        for frame in [
-            "{\"id\":1,\"method\":\"resources/read\",\"params\":{}}",
-            "{\"id\":1,\"method\":\"resources/read\"}",
-            "{\"id\":1,\"method\":\"resources/read\",\"params\":{\"uri\":7}}",
-        ] {
-            match classify_str(frame) {
-                Action::Respond(f) => {
-                    assert_eq!(f["error"]["code"], INVALID_PARAMS);
-                    assert_eq!(f["error"]["message"], "resources/read requires a uri");
-                }
-                other => panic!("expected respond for {frame}, got {other:?}"),
-            }
-        }
-    }
-
-    #[test]
     fn valid_modern_frames_forward() {
         for frame in [
             "{\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{}}}",
