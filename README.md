@@ -1,5 +1,7 @@
 # bespoke
 
+<a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
+
 **Bespoke** — the NTRanch fleet skill/agent-card manager:
 gunsmith's NSFW twin. It censuses the NTRanch-side members
 installed under `/opt` on primo, verifies each member's agent
