@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "bespoke": {
+      "command": "/opt/bespoke/bin/bespoke",
+      "args": [
+        "serve"
+      ]
+    }
+  }
+}
