@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-11",
-            "generator": "bespoke 0.4.0",
-            "sourceCommit": "486a4b1"
+            "date": "2026-12-12",
+            "generator": "gunsmith 0.7.0",
+            "sourceCommit": "8dc9427"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -48,7 +48,12 @@
     "application/json"
   ],
   "description": "Bespoke — the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt members, verifies agent cards against live tools/list, regenerates cards from the live surface, censuses the NSFW-side skill corpus, and carries the nanolize trim surface (skill_trim / tree_trim).",
+  "documentationUrl": "https://github.com/NTRanch/bespoke",
   "name": "Bespoke",
+  "provider": {
+    "organization": "NTRanch",
+    "url": "https://github.com/NTRanch"
+  },
   "skills": [
     {
       "description": "card_regenerate: Rebuild one member's agent card from its LIVE surface (card_regenerate, card_verify, drift_report, fleet_census, skill_census, skill_trim, skill_verify, tree_trim).",
