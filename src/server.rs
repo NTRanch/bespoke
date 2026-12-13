@@ -31,6 +31,7 @@ use rmcp::model::{
     CustomResult, ErrorCode, ExtensionCapabilities, Implementation, InitializeResult,
     ListResourcesResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
     ReadResourceRequestParams, ReadResourceResult, ResourceContents, ServerCapabilities, Tool,
+    ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -108,56 +109,90 @@ fn trim_schema(target_prop: &str) -> serde_json::Map<String, Value> {
     )
 }
 
+/// Annotation hints in fleet order: (read_only, destructive, idempotent, open_world).
+type AnnotationHints = (bool, bool, bool, bool);
+
+/// One tool spec: (name, title, description, hints, input_schema).
+type ToolSpec = (
+    &'static str,
+    &'static str,
+    &'static str,
+    AnnotationHints,
+    serde_json::Map<String, Value>,
+);
+
+const READ_HINTS: AnnotationHints = (true, false, true, false);
+
 fn tool_definitions() -> Vec<Tool> {
-    let specs: Vec<(&str, &str, serde_json::Map<String, Value>)> = vec![
+    let specs: Vec<ToolSpec> = vec![
         (
             "fleet_census",
+            "Fleet census",
             "Call the NTRanch fleet roll: every member from bespoke's roster + the /opt layout (Bloch-filtered to the NTRanch side), with install state (installed | dir-empty | no-dir), binary list, server.json facts, and file-level card state (present | stale-suspect | missing | malformed | disagreeing) with reasons.",
+            READ_HINTS,
             schema(&[], &[]),
         ),
         (
             "card_verify",
+            "Card verify",
             "Verify one member's committed agent card against its live surface: connect with the fleet session discipline (discover-first where required, era-guard -32022 read correctly, _meta inside params), take the live tools/list, and diff field by field (identity, versions, invocation, tool set both directions). CLI members are reported by their CLI surface, never spoken to as servers.",
+            READ_HINTS,
             schema(&[("member", s())], &["member"]),
         ),
         (
             "card_regenerate",
+            "Card regenerate",
             "Rebuild one member's agent card from its LIVE surface (derivation clause): writes the /opt/<name>/specs/agent-card.json (previous kept as a dated .bak), re-stamps server.json where the member ships one, and stages the repo copy in the member's NTRanch mirror WITHOUT committing. Returns the field-level diff it made.",
+            (false, false, true, false),
             schema(&[("member", s())], &["member"]),
         ),
         (
             "skill_census",
+            "Skill census",
             "Census every skill in scope (the NTRanch mirrors' skills/ dirs + configured corpus roots): name, home, path, Agent Skills format verdict with issues, and trim state per skill.",
+            READ_HINTS,
             schema(&[], &[]),
         ),
         (
             "skill_verify",
+            "Skill verify",
             "Verify one skill by name: Agent Skills format facts plus the surfaces it names — fleet tools it references (resolved to their owning members) and backticked tool-like tokens that resolve to nothing (candidate dead references).",
+            READ_HINTS,
             schema(&[("skill", s())], &["skill"]),
         ),
         (
             "drift_report",
+            "Drift report",
             "Every disagreement as one list: card file-level disagreements and staleness, repo-standard tier gaps in member mirrors, malformed skills, and pass-voided trim records; with `live: true`, a live card_verify per installed MCP member is folded in.",
+            READ_HINTS,
             schema(&[("live", b())], &[]),
         ),
         (
             "skill_trim",
+            "Skill trim",
             "The nanolize freeze-trim pipeline over one NSFW-side skill (by name or path), in stages: census (token census per capability leaf, drafting a capabilities file from the skill's structure when none is supplied), propose (freeze-proposal with per-leaf eval coverage), freeze (knock-out census + freeze; a leaf no eval detects REFUSES the freeze, fail-closed, refusal surfaced verbatim), verify (a candidate tree against the freeze, with the delivery size report; verdicts in eval-grade confidence vocabulary). Trimming is never automatic: each stage is its own call.",
+            (false, false, false, false),
             trim_schema("skill"),
         ),
         (
             "tree_trim",
+            "Tree trim",
             "The same freeze-trim pipeline over an arbitrary NTRanch-side tree path: census, propose, freeze, verify, over caller-supplied or drafted capabilities. Trees carrying their own checks/ suite earn code-grade verdict vocabulary; the rest are eval-grade.",
+            (false, false, false, false),
             trim_schema("path"),
         ),
         (
             "catalogue_status",
+            "Catalogue status",
             "The boudoir catalogue's read side: every catalogue entry with its freeze-hash pin, the update queue (each entry carrying the gates a landing must evidence — the gate-handoff shape lanes consume), the enrolment ledger's count and tail, and the writer-lock state.",
+            READ_HINTS,
             schema(&[], &[]),
         ),
         (
             "catalogue_queue",
+            "Catalogue queue",
             "Queue a supersession for one boudoir catalogue entry (evaluate → queue; nothing in the catalogue tree changes). Kinds: pin-bump, payload-change, source-update, docs-pack, header-licence — each carries its required gates. `evidence` names the census finding behind the update. A pending entry needs `proposed_path`. A proposal whose content hashes to the current pin is refused as an in-place edit (BSP-CAT-INPLACE).",
+            (false, false, false, false),
             schema(
                 &[
                     ("entry", s()),
@@ -174,7 +209,9 @@ fn tool_definitions() -> Vec<Tool> {
         ),
         (
             "catalogue_enrol",
+            "Catalogue enrol",
             "Land a queued supersession: the catalogue entry's freeze-hash pin moves to the hash of its document at `new_ref`, as a pin-move commit in the boudoir tree, with an enrolment-ledger entry. Requires evidence for every gate the queue entry names (BSP-CAT-GATE-EVIDENCE), a catalogue still at the queued base pin (BSP-CAT-STALE-BASE), and a new_ref whose entry document exists and parses (BSP-CAT-REF-INVALID). Bespoke never runs a gate itself.",
+            (false, false, false, false),
             schema(
                 &[
                     ("queue_id", s()),
@@ -187,16 +224,31 @@ fn tool_definitions() -> Vec<Tool> {
     ];
     specs
         .into_iter()
-        .map(|(name, description, input_schema)| {
-            let mut tool = Tool::default();
-            tool.name = name.into();
-            tool.description = Some(description.into());
-            tool.input_schema = Arc::new(input_schema);
-            if name == "fleet_census" {
-                tool.meta = Some(app::tool_ui_meta());
-            }
-            tool
-        })
+        .map(
+            |(
+                name,
+                title,
+                description,
+                (read_only, destructive, idempotent, open_world),
+                input_schema,
+            )| {
+                let mut tool = Tool::default();
+                tool.name = name.into();
+                tool.description = Some(description.into());
+                tool.input_schema = Arc::new(input_schema);
+                tool.annotations = Some(ToolAnnotations::from_raw(
+                    Some(title.to_owned()),
+                    Some(read_only),
+                    Some(destructive),
+                    Some(idempotent),
+                    Some(open_world),
+                ));
+                if name == "fleet_census" {
+                    tool.meta = Some(app::tool_ui_meta());
+                }
+                tool
+            },
+        )
         .collect()
 }
 
