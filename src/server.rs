@@ -1,4 +1,4 @@
-//! The rmcp server: bespoke's eleven tools over [`crate::ops`],
+//! The rmcp server: bespoke's twelve tools over [`crate::ops`],
 //! plus the Events extension's two poll-mode methods
 //! (`events/list`, `events/poll`) over [`crate::events`] and
 //! the Skills extension's delivery surface (`skills/list`,
@@ -50,12 +50,18 @@ const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manag
     state, card state), card_verify diffs one member's committed card against its live \
     tools/list field by field, card_regenerate rebuilds a card from the live surface (the \
     one consequential write; the repo copy is staged, never committed), skill_census and \
-    skill_verify cover the NSFW-side skills, drift_report lists every disagreement as one \
+    skill_verify cover the NSFW-side skills, adapt_verify runs the ADAPT-CHECK \
+    spec (adapt-check/1) over one skill — provenance, licence against the record \
+    of record, adaptation basis, study markers, attribution, validation note, \
+    Bloch label, resolvable references, record reference — with named ADAPT-* \
+    failures (its verdicts ride skill_census for skills in bespoke's Bloch scope), \
+    drift_report lists every disagreement as one \
     roll of failures, and skill_trim / tree_trim run the nanolize freeze-trim pipeline \
     (census, freeze-proposal, freeze, verify) over the NSFW side's own skills and trees, \
     and the catalogue_* tools carry the template-manager write path for the boudoir \
     catalogue: catalogue_status reads entries, queue, and enrolment ledger; \
-    catalogue_queue queues a supersession with the gates it requires; catalogue_enrol \
+    catalogue_queue queues a supersession with the gates it requires (payload-change \
+    and source-update also require the adapt-check gate); catalogue_enrol \
     lands it as a pin-move commit in the boudoir tree. \
     Bespoke holds no member state; its sources of record are its own roster, the \
     members' cards, and the members themselves. The fleet_census tool also carries an \
@@ -149,7 +155,7 @@ fn tool_definitions() -> Vec<Tool> {
         (
             "skill_census",
             "Skill census",
-            "Census every skill in scope (the NTRanch mirrors' skills/ dirs + configured corpus roots): name, home, path, Agent Skills format verdict with issues, and trim state per skill.",
+            "Census every skill in scope (the NTRanch mirrors' skills/ dirs + configured corpus roots): name, home, path, Agent Skills format verdict with issues, trim state per skill, and the ADAPT-CHECK verdict for skills in bespoke's Bloch scope (nsfw + unlabelled; `adapt_scope` names the scope).",
             READ_HINTS,
             schema(&[], &[]),
         ),
@@ -159,6 +165,16 @@ fn tool_definitions() -> Vec<Tool> {
             "Verify one skill by name: Agent Skills format facts plus the surfaces it names — fleet tools it references (resolved to their owning members) and backticked tool-like tokens that resolve to nothing (candidate dead references).",
             READ_HINTS,
             schema(&[("skill", s())], &["skill"]),
+        ),
+        (
+            "adapt_verify",
+            "Adapt verify",
+            "Run the ADAPT-CHECK spec (adapt-check/1) over one skill: ten artefact-facing checks (AC-01 source-named … AC-10 record-reference) with named ADAPT-* failures and an ADAPTED / NOT-YET verdict. `record` + `source_key` (given together) supply the evaluation record of record for the licence checks (AC-03/AC-05); without them AC-03 SKIPs, named, never assumed. Verdicts also ride skill_census for skills in bespoke's Bloch scope (nsfw + unlabelled).",
+            READ_HINTS,
+            schema(
+                &[("skill", s()), ("record", s()), ("source_key", s())],
+                &["skill"],
+            ),
         ),
         (
             "drift_report",
@@ -191,7 +207,7 @@ fn tool_definitions() -> Vec<Tool> {
         (
             "catalogue_queue",
             "Catalogue queue",
-            "Queue a supersession for one boudoir catalogue entry (evaluate → queue; nothing in the catalogue tree changes). Kinds: pin-bump, payload-change, source-update, docs-pack, header-licence — each carries its required gates. `evidence` names the census finding behind the update. A pending entry needs `proposed_path`. A proposal whose content hashes to the current pin is refused as an in-place edit (BSP-CAT-INPLACE).",
+            "Queue a supersession for one boudoir catalogue entry (evaluate → queue; nothing in the catalogue tree changes). Kinds: pin-bump, payload-change, source-update, docs-pack, header-licence — each carries its required gates; payload-change and source-update also carry the adapt-check gate. `evidence` names the census finding behind the update. A pending entry needs `proposed_path`. A proposal whose content hashes to the current pin is refused as an in-place edit (BSP-CAT-INPLACE).",
             (false, false, false, false),
             schema(
                 &[
@@ -210,7 +226,7 @@ fn tool_definitions() -> Vec<Tool> {
         (
             "catalogue_enrol",
             "Catalogue enrol",
-            "Land a queued supersession: the catalogue entry's freeze-hash pin moves to the hash of its document at `new_ref`, as a pin-move commit in the boudoir tree, with an enrolment-ledger entry. Requires evidence for every gate the queue entry names (BSP-CAT-GATE-EVIDENCE), a catalogue still at the queued base pin (BSP-CAT-STALE-BASE), and a new_ref whose entry document exists and parses (BSP-CAT-REF-INVALID). Bespoke never runs a gate itself.",
+            "Land a queued supersession: the catalogue entry's freeze-hash pin moves to the hash of its document at `new_ref`, as a pin-move commit in the boudoir tree, with an enrolment-ledger entry. Requires evidence for every gate the queue entry names (BSP-CAT-GATE-EVIDENCE), a catalogue still at the queued base pin (BSP-CAT-STALE-BASE), and a new_ref whose entry document exists and parses (BSP-CAT-REF-INVALID). Where the adapt-check gate is required, its evidence must be a sealed adapt-check run whose verdict is ADAPTED (BSP-CAT-ADAPT-FAILED). Bespoke never runs a gate itself.",
             (false, false, false, false),
             schema(
                 &[
@@ -269,6 +285,7 @@ fn dispatch(cfg: &Config, name: &str, args: &Value) -> ops::OpResult {
         "card_regenerate" => ops::card_regenerate(cfg, args),
         "skill_census" => ops::skill_census(cfg),
         "skill_verify" => ops::skill_verify(cfg, args),
+        "adapt_verify" => ops::adapt_verify(cfg, args),
         "drift_report" => ops::drift_report(cfg, args),
         "skill_trim" => trim::skill_trim(cfg, args),
         "tree_trim" => trim::tree_trim(cfg, args),

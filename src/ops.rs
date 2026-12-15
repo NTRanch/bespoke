@@ -1,4 +1,4 @@
-//! The eleven operations, shared verbatim by the MCP server,
+//! The twelve operations, shared verbatim by the MCP server,
 //! the CLI, and the TUI. Domain failures carry stable `BSP-*`
 //! codes as error content; malformed arguments are params
 //! failures (surfaced as `-32602` by the server face).
@@ -20,12 +20,13 @@ use crate::fleet::{self, Fleet, InstallState, Member};
 use crate::skills;
 use crate::trim;
 
-pub const OWN_TOOLS: [&str; 11] = [
+pub const OWN_TOOLS: [&str; 12] = [
     "fleet_census",
     "card_verify",
     "card_regenerate",
     "skill_census",
     "skill_verify",
+    "adapt_verify",
     "drift_report",
     "skill_trim",
     "tree_trim",
@@ -419,8 +420,10 @@ fn write_json_pretty(path: &Path, value: &Value) -> Result<(), Failure> {
         .map_err(|e| Failure::domain("BSP-IO", format!("write {}: {e}", path.display())))
 }
 
-/// skill_census — every skill in scope with format facts and
-/// its trim state (the trim spec's reporting requirement).
+/// skill_census — every skill in scope with format facts,
+/// its trim state (the trim spec's reporting requirement),
+/// and its ADAPT-CHECK verdict where the skill sits in
+/// bespoke's Bloch scope.
 pub fn skill_census(cfg: &Config) -> OpResult {
     let all = skills::census(cfg);
     let mut malformed = 0usize;
@@ -435,6 +438,27 @@ pub fn skill_census(cfg: &Config) -> OpResult {
                 .as_ref()
                 .map(|t| trim::trim_state_for(cfg, t))
                 .unwrap_or_else(|| json!({"state": "never-trimmed"}));
+            // Adapt verdicts ride the census for skills in
+            // this twin's Bloch scope (nsfw —
+            // `adapt::LABEL_SCOPE`) and for unlabelled
+            // skills: an unlabelled skill fails AC-08 in
+            // both twins, which is correct — labelling
+            // precedes routing. sfw-labelled skills carry
+            // no adapt block here; gunsmith reports them,
+            // and the census's `adapt_scope` names the
+            // scope so the absence is interpretable, never
+            // silent. (Deviation from the placement note,
+            // recorded in the build record: bespoke has no
+            // census_export op — its census reporting
+            // surface is this op, so the verdicts ride it.)
+            // No record of record rides the census (it is
+            // lane-carried input): AC-03 SKIPs by name,
+            // AC-05 falls back to the stated licence.
+            let adapt_verdict = crate::adapt::verify_facts(s, &cfg.skills_roots, None);
+            let adapt_block = match adapt_verdict.bloch_label.as_deref() {
+                Some(crate::adapt::LABEL_SCOPE) | None => adapt_verdict.json,
+                Some(_) => Value::Null,
+            };
             json!({
                 "name": s.name,
                 "home": s.home,
@@ -443,12 +467,14 @@ pub fn skill_census(cfg: &Config) -> OpResult {
                 "issues": s.issues,
                 "trim_state": state.get("state").cloned().unwrap_or(json!("never-trimmed")),
                 "trim_verdict": state.get("verdict").cloned().unwrap_or(Value::Null),
+                "adapt": adapt_block,
             })
         })
         .collect();
     Ok(json!({
         "skill_count": all.len(),
         "malformed_count": malformed,
+        "adapt_scope": crate::adapt::LABEL_SCOPE,
         "skills": entries,
     }))
 }
@@ -470,6 +496,46 @@ pub fn skill_verify(cfg: &Config, args: &Value) -> OpResult {
             )
         })?;
     Ok(skills::verify(cfg, facts))
+}
+
+/// adapt_verify — one skill against the ADAPT-CHECK spec
+/// (adapt-check/1): the ten artefact-facing checks (AC-01…
+/// AC-10) whose verdicts also ride `skill_census`. The
+/// record of record for the licence checks is an explicit
+/// input — `record` (a file path) and `source_key` (the key
+/// naming the record's section for this artefact's source),
+/// given together or not at all; it is lane-carried input,
+/// never read from the census roots (PLACEMENT.md). Without
+/// it, AC-03 SKIPs by name and AC-05 falls back to the
+/// licence the artefact states.
+pub fn adapt_verify(cfg: &Config, args: &Value) -> OpResult {
+    let needle = args
+        .get("skill")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Failure::params("argument `skill` must be a string".to_string()))?;
+    let record = match (
+        args.get("record").and_then(Value::as_str),
+        args.get("source_key").and_then(Value::as_str),
+    ) {
+        (None, None) => None,
+        (Some(path), Some(key)) => Some(crate::adapt::load_record(Path::new(path), key)?),
+        _ => {
+            return Err(Failure::params(
+                "arguments `record` and `source_key` must be given together".to_string(),
+            ));
+        }
+    };
+    let all = skills::census(cfg);
+    let facts = all
+        .iter()
+        .find(|s| s.name == needle || s.path.display().to_string() == needle)
+        .ok_or_else(|| {
+            Failure::domain(
+                "BSP-NO-SUCH-SKILL",
+                format!("no skill named {needle} in scope"),
+            )
+        })?;
+    Ok(crate::adapt::verify_skill(cfg, facts, record.as_ref()))
 }
 
 /// drift_report — every disagreement as one list. File-level

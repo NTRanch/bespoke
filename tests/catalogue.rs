@@ -464,6 +464,10 @@ fn pending_entry_is_fulfilled_by_enrolment() {
 
     let mut evidence = pin_bump_evidence();
     evidence["docs-complete"] = json!("lane record: catalogue docs name the fulfilment");
+    // A payload change also carries the adapt-check gate
+    // (the adapt-verify build, 2026-12-15): its evidence is
+    // a sealed adapt-check run over the entry.
+    evidence["adapt-check"] = json!("AC-01 source-named: pass\nVERDICT: ADAPTED");
     let enrolled = ops::catalogue_enrol(
         &cfg,
         &json!({"queue_id": id, "new_ref": ref3, "gate_evidence": evidence}),

@@ -13,14 +13,19 @@ parity with gunsmith's v1.1 trim spec.
 One Rust library, three faces (dual-usability):
 
 - **MCP server** — bare `bespoke` (or `bespoke serve`): rmcp
-  `=3.8.0`, modern era only (2026-07-28), eight tools:
+  `=3.8.0`, modern era only (2026-07-28), twelve tools:
   `fleet_census`, `card_verify`, `card_regenerate`,
-  `skill_census`, `skill_verify`, `drift_report`,
-  `skill_trim`, `tree_trim`.
+  `skill_census`, `skill_verify`, `adapt_verify`,
+  `drift_report`, `skill_trim`, `tree_trim`,
+  `catalogue_status`, `catalogue_queue`, `catalogue_enrol`.
 - **CLI** — `bespoke census | verify <member> | regenerate
-  <member> | skills | skill-verify <skill> | drift [--live] |
+  <member> | skills | skill-verify <skill> | adapt-verify
+  <skill> [--record FILE --source-key KEY] | drift [--live] |
   skill-trim <skill> [--stage S] | tree-trim <path>
-  [--stage S]`, printing the same JSON the tools return.
+  [--stage S] | catalogue | catalogue-queue <entry> <kind>
+  <evidence> | catalogue-enrol <queue-id> <new-ref>
+  --gate <gate>=<evidence>...`, printing the same JSON the
+  tools return.
 - **TUI** — `bespoke tui`: the ratatui roll-call (Members /
   Drift / Skills, `v` verifies the selected member live).
 

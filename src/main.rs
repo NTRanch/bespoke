@@ -6,7 +6,8 @@
 //!   open with `server/discover`, legacy `initialize` contact
 //!   is refused at the era guard with `-32022`.
 //! - `bespoke census | verify <member> | regenerate <member>
-//!   | skills | skill-verify <skill> | skills-list
+//!   | skills | skill-verify <skill> | adapt-verify <skill>
+//!   [--record FILE --source-key KEY] | skills-list
 //!   [--cursor C] | skills-get <uri> | drift [--live]
 //!   | events | events-poll <event-name> [--member M]
 //!   [--cursor C] [--max-events N] [--max-age-ms N]
@@ -122,7 +123,8 @@ fn usage_fail(message: &str) -> ExitCode {
     eprintln!(
         "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--trim-root D] [--mirror-root D] \
          [--state-dir D] [--catalogue-root D] [serve | tui | census | verify <member> | \
-         regenerate <member> | skills | skill-verify <skill> | skills-list [--cursor C] | \
+         regenerate <member> | skills | skill-verify <skill> | \
+         adapt-verify <skill> [--record FILE --source-key KEY] | skills-list [--cursor C] | \
          skills-get <uri> | drift [--live] | \
          events | events-poll <event-name> [--member M] [--cursor C] [--max-events N] \
          [--max-age-ms N] | \
@@ -177,6 +179,27 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
         "skill-verify" => match args.first() {
             Some(skill) => ops::skill_verify(&cfg, &serde_json::json!({"skill": skill})),
             None => return usage_fail("skill-verify needs a skill name"),
+        },
+        "adapt-verify" => match args.first() {
+            Some(skill) => {
+                let mut payload = serde_json::json!({"skill": skill});
+                let mut j = 1;
+                while j < args.len() {
+                    let Some(v) = args.get(j + 1) else {
+                        return usage_fail(&format!("{} needs a value", args[j]));
+                    };
+                    match args[j].as_str() {
+                        "--record" => payload["record"] = serde_json::json!(v),
+                        "--source-key" => payload["source_key"] = serde_json::json!(v),
+                        other => {
+                            return usage_fail(&format!("unknown adapt-verify flag: {other}"));
+                        }
+                    }
+                    j += 2;
+                }
+                ops::adapt_verify(&cfg, &payload)
+            }
+            None => return usage_fail("adapt-verify needs a skill name"),
         },
         "skills-list" => {
             let mut params = serde_json::json!({});
