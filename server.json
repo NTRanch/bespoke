@@ -2,12 +2,12 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "io.github.NTRanch/bespoke/generated-from": {
-        "date": "2026-12-12",
-        "generator": "gunsmith 0.7.0",
-        "sourceCommit": "8dc9427"
+        "date": "2026-12-15",
+        "generator": "bespoke 0.5.0",
+        "sourceCommit": "8e71b62"
       }
     }
   },
   "name": "io.github.NTRanch/bespoke",
-  "version": "0.4.0"
+  "version": "0.5.0"
 }
