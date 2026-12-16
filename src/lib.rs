@@ -37,6 +37,8 @@ pub mod events;
 pub mod fleet;
 pub mod guard;
 pub mod ops;
+pub mod registry;
+pub mod seal;
 pub mod server;
 pub mod skills;
 pub mod skillserve;
@@ -197,6 +199,20 @@ fn resolve_roster_with_file(
         }
     }
     candidates[0].clone()
+}
+
+/// Current UTC time as RFC 3339 (`YYYY-MM-DDTHH:MM:SSZ`),
+/// for registry and receipt stamps (the gunsmith twin's
+/// helper of the same name; bespoke carried only `today`).
+pub fn now_utc() -> String {
+    std::process::Command::new("date")
+        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 /// Today's date as `YYYY-MM-DD` (for generatedFrom stamps).

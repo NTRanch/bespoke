@@ -124,7 +124,7 @@ fn usage_fail(message: &str) -> ExitCode {
         "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--trim-root D] [--mirror-root D] \
          [--state-dir D] [--catalogue-root D] [serve | tui | census | verify <member> | \
          regenerate <member> | skills | skill-verify <skill> | \
-         adapt-verify <skill> [--record FILE --source-key KEY] | skills-list [--cursor C] | \
+         adapt-verify <skill> [--record FILE --source-key KEY] | artifact-register <card.json> | artifact-verify <id> | artifact-gates <id> [--receipt FILE] | artifact-reconcile [ROOT ...] | skills-list [--cursor C] | \
          skills-get <uri> | drift [--live] | \
          events | events-poll <event-name> [--member M] [--cursor C] [--max-events N] \
          [--max-age-ms N] | \
@@ -201,6 +201,69 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
             }
             None => return usage_fail("adapt-verify needs a skill name"),
         },
+        "artifact-register" => match args.first() {
+            Some(file) => match std::fs::read_to_string(file) {
+                Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                    Ok(payload) => ops::artifact_register(&cfg, &payload),
+                    Err(e) => {
+                        return usage_fail(&format!(
+                            "artifact-register: {file} is not valid JSON: {e}"
+                        ));
+                    }
+                },
+                Err(e) => {
+                    return usage_fail(&format!("artifact-register: cannot read {file}: {e}"));
+                }
+            },
+            None => return usage_fail("artifact-register needs a card JSON file"),
+        },
+        "artifact-verify" => match args.first() {
+            Some(id) => ops::artifact_card_verify(&cfg, &serde_json::json!({"id": id})),
+            None => return usage_fail("artifact-verify needs an artefact id"),
+        },
+        "artifact-gates" => match args.first() {
+            Some(id) => {
+                let mut payload = serde_json::json!({"id": id});
+                let mut j = 1;
+                while j < args.len() {
+                    let Some(v) = args.get(j + 1) else {
+                        return usage_fail(&format!("{} needs a value", args[j]));
+                    };
+                    match args[j].as_str() {
+                        "--receipt" => match std::fs::read_to_string(v) {
+                            Ok(text) => {
+                                match serde_json::from_str::<serde_json::Value>(&text) {
+                                    Ok(receipt) => payload["submit"] = receipt,
+                                    Err(e) => {
+                                        return usage_fail(&format!(
+                                            "artifact-gates: {v} is not valid JSON: {e}"
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                return usage_fail(&format!(
+                                    "artifact-gates: cannot read {v}: {e}"
+                                ));
+                            }
+                        },
+                        other => {
+                            return usage_fail(&format!(
+                                "unknown artifact-gates flag: {other}"
+                            ));
+                        }
+                    }
+                    j += 2;
+                }
+                ops::artifact_gate_status(&cfg, &payload)
+            }
+            None => return usage_fail("artifact-gates needs an artefact id"),
+        },
+        "artifact-reconcile" => {
+            let roots: Vec<serde_json::Value> =
+                args.iter().map(|a| serde_json::json!(a)).collect();
+            ops::artifact_reconcile(&cfg, &serde_json::json!({"roots": roots}))
+        }
         "skills-list" => {
             let mut params = serde_json::json!({});
             match args {

@@ -20,13 +20,17 @@ use crate::fleet::{self, Fleet, InstallState, Member};
 use crate::skills;
 use crate::trim;
 
-pub const OWN_TOOLS: [&str; 12] = [
+pub const OWN_TOOLS: [&str; 16] = [
     "fleet_census",
     "card_verify",
     "card_regenerate",
     "skill_census",
     "skill_verify",
     "adapt_verify",
+    "artifact_register",
+    "artifact_card_verify",
+    "artifact_gate_status",
+    "artifact_reconcile",
     "drift_report",
     "skill_trim",
     "tree_trim",
@@ -454,7 +458,11 @@ pub fn skill_census(cfg: &Config) -> OpResult {
             // No record of record rides the census (it is
             // lane-carried input): AC-03 SKIPs by name,
             // AC-05 falls back to the stated licence.
-            let adapt_verdict = crate::adapt::verify_facts(s, &cfg.skills_roots, None);
+            let ctx = crate::adapt::AdaptContext {
+                home: cfg.home.clone(),
+                providers: Vec::new(),
+            };
+            let adapt_verdict = crate::adapt::verify_facts_ctx(s, &cfg.skills_roots, None, &ctx);
             let adapt_block = match adapt_verdict.bloch_label.as_deref() {
                 Some(crate::adapt::LABEL_SCOPE) | None => adapt_verdict.json,
                 Some(_) => Value::Null,
@@ -499,7 +507,7 @@ pub fn skill_verify(cfg: &Config, args: &Value) -> OpResult {
 }
 
 /// adapt_verify — one skill against the ADAPT-CHECK spec
-/// (adapt-check/1): the ten artefact-facing checks (AC-01…
+/// (adapt-check/2): the ten artefact-facing checks (AC-01…
 /// AC-10) whose verdicts also ride `skill_census`. The
 /// record of record for the licence checks is an explicit
 /// input — `record` (a file path) and `source_key` (the key
@@ -525,6 +533,45 @@ pub fn adapt_verify(cfg: &Config, args: &Value) -> OpResult {
             ));
         }
     };
+    let providers = match args.get("providers") {
+        None => Vec::new(),
+        Some(Value::Array(list)) => {
+            let mut out = Vec::new();
+            for entry in list {
+                let provider = entry
+                    .get("provider")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        Failure::params(
+                            "each `providers` entry must carry a `provider` string".to_string(),
+                        )
+                    })?;
+                let tools = entry
+                    .get("tools")
+                    .and_then(Value::as_array)
+                    .map(|ts| {
+                        ts.iter()
+                            .filter_map(|t| t.as_str().map(str::to_string))
+                            .collect::<Vec<String>>()
+                    })
+                    .unwrap_or_default();
+                out.push(crate::adapt::ProviderList {
+                    provider: provider.to_string(),
+                    profile: entry
+                        .get("profile")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    tools,
+                });
+            }
+            out
+        }
+        Some(_) => {
+            return Err(Failure::params(
+                "argument `providers` must be an array of {provider, profile?, tools}".to_string(),
+            ));
+        }
+    };
     let all = skills::census(cfg);
     let facts = all
         .iter()
@@ -535,7 +582,12 @@ pub fn adapt_verify(cfg: &Config, args: &Value) -> OpResult {
                 format!("no skill named {needle} in scope"),
             )
         })?;
-    Ok(crate::adapt::verify_skill(cfg, facts, record.as_ref()))
+    Ok(crate::adapt::verify_skill_ctx(
+        cfg,
+        facts,
+        record.as_ref(),
+        &providers,
+    ))
 }
 
 /// drift_report — every disagreement as one list. File-level
@@ -690,4 +742,36 @@ pub fn catalogue_queue(cfg: &Config, args: &Value) -> OpResult {
 /// enrolment-ledger entry.
 pub fn catalogue_enrol(cfg: &Config, args: &Value) -> OpResult {
     crate::catalogue::enrol(cfg, args)
+}
+
+/// artifact_register — file one typed artefact card in
+/// the V1 registry (artifact-registry/1): class, lane
+/// label, content manifest over the artefact root, and
+/// the class's required gates. Unknown classes and
+/// unlabelled cards register as QUARANTINED; the other
+/// lane's label is refused (BSP-REG-LANE).
+pub fn artifact_register(cfg: &Config, args: &Value) -> OpResult {
+    crate::registry::register(&cfg.state_dir, args)
+}
+
+/// artifact_card_verify — recompute one registered card
+/// against the artefact's current bytes.
+pub fn artifact_card_verify(cfg: &Config, args: &Value) -> OpResult {
+    crate::registry::card_verify(&cfg.state_dir, args)
+}
+
+/// artifact_gate_status — one card's required gates and
+/// their live receipt states; with `submit`, record a
+/// receipt first (its evidence record must verify under
+/// record-seal/1 and bind the artefact at the attested
+/// manifest digest).
+pub fn artifact_gate_status(cfg: &Config, args: &Value) -> OpResult {
+    crate::registry::gate_status(&cfg.state_dir, args)
+}
+
+/// artifact_reconcile — discovery against the registry:
+/// unregistered child output and missing roots, either of
+/// which blocks acceptance.
+pub fn artifact_reconcile(cfg: &Config, args: &Value) -> OpResult {
+    crate::registry::reconcile(&cfg.state_dir, args)
 }

@@ -82,7 +82,7 @@ pub const GATES: [&str; 6] = [
     "docs-complete",
 ];
 
-/// The ADAPT-CHECK gate id (adapt-check/1, `crate::adapt`):
+/// The ADAPT-CHECK gate id (adapt-check/2, `crate::adapt`):
 /// not one of boudoir's six — those are the template-done
 /// battery; this is the landing gate the adapt-validation
 /// placement adds beside it. Same id in both twins.

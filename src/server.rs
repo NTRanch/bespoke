@@ -51,10 +51,20 @@ const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manag
     tools/list field by field, card_regenerate rebuilds a card from the live surface (the \
     one consequential write; the repo copy is staged, never committed), skill_census and \
     skill_verify cover the NSFW-side skills, adapt_verify runs the ADAPT-CHECK \
-    spec (adapt-check/1) over one skill — provenance, licence against the record \
+    spec (adapt-check/2) over one skill — provenance, licence against the record \
     of record, adaptation basis, study markers, attribution, validation note, \
     Bloch label, resolvable references, record reference — with named ADAPT-* \
     failures (its verdicts ride skill_census for skills in bespoke's Bloch scope), \
+    The artifact_* tools carry the typed artefact registry \
+    (artifact-registry/1, V1): artifact_register files a typed artefact \
+    card (closed-world class table; unknown class or unlabelled card is \
+    quarantined, never validated), artifact_card_verify recomputes a \
+    card against current bytes, artifact_gate_status reads — and with \
+    `submit`, records — the gate receipts the card's class requires \
+    (a receipt counts only while its sealed, digest-bound evidence \
+    record still verifies against current bytes), and \
+    artifact_reconcile scans roots for unregistered output, which \
+    blocks acceptance. Admission is derived, never stored. \
     drift_report lists every disagreement as one \
     roll of failures, and skill_trim / tree_trim run the nanolize freeze-trim pipeline \
     (census, freeze-proposal, freeze, verify) over the NSFW side's own skills and trees, \
@@ -169,11 +179,86 @@ fn tool_definitions() -> Vec<Tool> {
         (
             "adapt_verify",
             "Adapt verify",
-            "Run the ADAPT-CHECK spec (adapt-check/1) over one skill: ten artefact-facing checks (AC-01 source-named … AC-10 record-reference) with named ADAPT-* failures and an ADAPTED / NOT-YET verdict. `record` + `source_key` (given together) supply the evaluation record of record for the licence checks (AC-03/AC-05); without them AC-03 SKIPs, named, never assumed. Verdicts also ride skill_census for skills in bespoke's Bloch scope (nsfw + unlabelled).",
+            "Run the ADAPT-CHECK spec (adapt-check/2) over one skill: the artefact-facing checks (AC-01 source-named … AC-10 record-reference, AC-11 dependency-manifest) with named ADAPT-* failures and an ADAPTED / NOT-YET / PARTIAL verdict. AC-09 resolves home- and root-absolute references against the seat (a dead absolute path fails); AC-10 requires the referenced record to verify under record-seal/1 and bind the artefact's current digest — a bare RECORD.md token is not evidence. `record` + `source_key` (given together) supply the evaluation record of record for the licence checks (AC-03/AC-05); a record in play that carries no licence line fails AC-03 rather than skipping it. `providers` ([{provider, profile?, tools}]) supplies live-list receipts: tool references in the artefact are bound against the named provider's list, and a reference into the wrong provider fails. Verdicts also ride skill_census for skills in bespoke's Bloch scope (nsfw + unlabelled).",
             READ_HINTS,
             schema(
-                &[("skill", s()), ("record", s()), ("source_key", s())],
+                &[
+                    ("skill", s()),
+                    ("record", s()),
+                    ("source_key", s()),
+                    (
+                        "providers",
+                        json!({"type": "array", "items": {"type": "object"}}),
+                    ),
+                ],
                 &["skill"],
+            ),
+        ),
+        (
+            "artifact_register",
+            "Artifact register",
+            "File one typed artefact card in the V1 registry (artifact-registry/1): id (lane-qualified), class (closed-world table — an unknown class registers QUARANTINED, never validated), version, root (content manifest computed over it), owner, origin, producer identity/revision, optional content_label (omitted = unclassified = quarantined; the other lane's label is refused), toolchain_path/toolchain binding, dependencies [{id, digest}], stage, review_holds, supersedes. Re-registering an id supersedes its card; receipts earned against old bytes go stale on their own.",
+            (false, false, true, false),
+            schema(
+                &[
+                    ("id", s()),
+                    ("class", s()),
+                    ("version", s()),
+                    ("root", s()),
+                    ("owner", s()),
+                    ("origin", s()),
+                    ("producer_identity", s()),
+                    ("producer_revision", s()),
+                    ("content_label", s()),
+                    ("toolchain_path", s()),
+                    ("stage", s()),
+                    (
+                        "dependencies",
+                        json!({"type": "array", "items": {"type": "object"}}),
+                    ),
+                    (
+                        "review_holds",
+                        json!({"type": "array", "items": {"type": "string"}}),
+                    ),
+                    (
+                        "supersedes",
+                        json!({"type": "array", "items": {"type": "string"}}),
+                    ),
+                ],
+                &["id", "class", "root"],
+            ),
+        ),
+        (
+            "artifact_card_verify",
+            "Artifact card verify",
+            "Recompute one registered artefact card against current bytes: class-known, lane-label, manifest-current and toolchain checks, each named, plus the derived admission status with its reasons.",
+            READ_HINTS,
+            schema(&[("id", s())], &["id"]),
+        ),
+        (
+            "artifact_gate_status",
+            "Artifact gate status",
+            "One artefact's required gates (from its class) with each gate's live receipt state: valid | missing | failed | stale | invalid — a receipt is valid only while the artefact bytes, the toolchain, and its sealed digest-bound evidence record all still match. With `submit` ({gate, gate_revision, result, manifest_digest, toolchain_digest, record_path, population?, examined?, target_nonempty?}), record a receipt first: the gate must be required by the class, and the evidence record must verify under record-seal/1 and name the artefact with the attested manifest digest, or the submission is refused and nothing is stored.",
+            (false, false, true, false),
+            schema(
+                &[
+                    ("id", s()),
+                    ("submit", json!({"type": "object"})),
+                ],
+                &["id"],
+            ),
+        ),
+        (
+            "artifact_reconcile",
+            "Artifact reconcile",
+            "Discovery against the registry: scan `roots` (default: the parents of registered roots) for child directories no card claims — unregistered output blocks acceptance — and name registered roots that have gone missing. Returns per-artefact admission states and `blocked`.",
+            READ_HINTS,
+            schema(
+                &[(
+                    "roots",
+                    json!({"type": "array", "items": {"type": "string"}}),
+                )],
+                &[],
             ),
         ),
         (
@@ -286,6 +371,10 @@ fn dispatch(cfg: &Config, name: &str, args: &Value) -> ops::OpResult {
         "skill_census" => ops::skill_census(cfg),
         "skill_verify" => ops::skill_verify(cfg, args),
         "adapt_verify" => ops::adapt_verify(cfg, args),
+        "artifact_register" => ops::artifact_register(cfg, args),
+        "artifact_card_verify" => ops::artifact_card_verify(cfg, args),
+        "artifact_gate_status" => ops::artifact_gate_status(cfg, args),
+        "artifact_reconcile" => ops::artifact_reconcile(cfg, args),
         "drift_report" => ops::drift_report(cfg, args),
         "skill_trim" => trim::skill_trim(cfg, args),
         "tree_trim" => trim::tree_trim(cfg, args),
