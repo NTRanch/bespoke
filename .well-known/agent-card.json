@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-15",
-            "generator": "bespoke 0.5.0",
-            "sourceCommit": "8e71b62"
+            "date": "2026-12-16",
+            "generator": "gunsmith 0.9.0",
+            "sourceCommit": "06621d2"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -22,6 +22,10 @@
           "registryName": "io.github.NTRanch/bespoke",
           "tools": [
             "adapt_verify",
+            "artifact_card_verify",
+            "artifact_gate_status",
+            "artifact_reconcile",
+            "artifact_register",
             "card_regenerate",
             "card_verify",
             "catalogue_enrol",
@@ -48,8 +52,13 @@
   "defaultOutputModes": [
     "application/json"
   ],
-  "description": "Bespoke \u2014 the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt members, verifies agent cards against live tools/list, regenerates cards from the live surface, censuses the NSFW-side skill corpus, and carries the nanolize trim surface (skill_trim / tree_trim).",
+  "description": "Bespoke — the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt members, verifies agent cards against live tools/list, regenerates cards from the live surface, censuses the NSFW-side skill corpus, and carries the nanolize trim surface (skill_trim / tree_trim).",
+  "documentationUrl": "https://github.com/NTRanch/bespoke",
   "name": "Bespoke",
+  "provider": {
+    "organization": "NTRanch",
+    "url": "https://github.com/NTRanch"
+  },
   "skills": [
     {
       "description": "card_regenerate: Rebuild one member's agent card from its LIVE surface (card_regenerate, card_verify, drift_report, fleet_census, skill_census, skill_trim, skill_verify, tree_trim).",
@@ -68,7 +77,15 @@
       ]
     },
     {
-      "description": "adapt_verify: Run the ADAPT-CHECK spec (adapt-check/1) over one skill: ten artefact-facing checks (AC-01 source-named \u2026 AC-10 record-reference) with named ADAPT-* failures and an ADAPTED / NOT-YET verdict (adapt_verify).",
+      "description": "adapt_verify: Run the ADAPT-CHECK spec (adapt_verify).",
+      "id": "bespoke-surface",
+      "name": "bespoke surface",
+      "tags": [
+        "mcp"
+      ]
+    },
+    {
+      "description": "artifact_card_verify: Recompute one registered artefact card against current bytes: class-known, lane-label, manifest-current and toolchain checks, each named, plus the derived admission status with its reasons; artifact_gate_status: One artefact's required gates (from its class) with each gate's live receipt state: valid | missing | failed | stale | invalid — a receipt is valid only while the artefact bytes, the toolchain, and its sealed digest-bound evidence record all still match; artifact_reconcile: Discovery against the registry: scan `roots` (default: the parents of registered roots) for child directories no card claims — unregistered output blocks acceptance — and name registered roots that have gone missing; artifact_register: File one typed artefact card in the V1 registry (artifact-registry/1): id (lane-qualified), class (closed-world table — an unknown class registers QUARANTINED, never validated), version, root (content manifest computed over it), owner, origin, producer identity/revision, optional content_label (omitted = unclassified = quarantined; the other lane's label is refused), toolchain_path/toolchain binding, dependencies [{id, digest}], stage, review_holds, supersedes (artifact_card_verify, artifact_gate_status, artifact_reconcile, artifact_register).",
       "id": "bespoke-surface",
       "name": "bespoke surface",
       "tags": [
@@ -83,5 +100,5 @@
       "url": "/opt/bespoke/bin/bespoke"
     }
   ],
-  "version": "0.5.0"
+  "version": "0.6.0"
 }
