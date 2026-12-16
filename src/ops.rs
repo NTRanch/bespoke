@@ -20,7 +20,7 @@ use crate::fleet::{self, Fleet, InstallState, Member};
 use crate::skills;
 use crate::trim;
 
-pub const OWN_TOOLS: [&str; 18] = [
+pub const OWN_TOOLS: [&str; 19] = [
     "fleet_census",
     "card_verify",
     "card_regenerate",
@@ -33,6 +33,7 @@ pub const OWN_TOOLS: [&str; 18] = [
     "artifact_reconcile",
     "task_contract_check",
     "task_run_check",
+    "extension_conformance_check",
     "drift_report",
     "skill_trim",
     "tree_trim",
@@ -69,7 +70,7 @@ impl Failure {
 
 pub type OpResult = Result<Value, Failure>;
 
-fn find_member(facts: &Fleet, name: &str) -> Result<Member, Failure> {
+pub(crate) fn find_member(facts: &Fleet, name: &str) -> Result<Member, Failure> {
     facts
         .members
         .iter()
@@ -84,7 +85,7 @@ fn find_member(facts: &Fleet, name: &str) -> Result<Member, Failure> {
 }
 
 /// The invocation a member's card declares: (command, args).
-fn card_invocation(member: &Member) -> Option<(String, Vec<String>)> {
+pub(crate) fn card_invocation(member: &Member) -> Option<(String, Vec<String>)> {
     let params = card::extension_params(member.card.value.as_ref()?)?;
     let inv = params.get("invocation")?;
     let command = inv.get("command")?.as_str()?.to_string();
@@ -101,7 +102,7 @@ fn card_invocation(member: &Member) -> Option<(String, Vec<String>)> {
     Some((command, args))
 }
 
-fn card_socket(member: &Member) -> Option<String> {
+pub(crate) fn card_socket(member: &Member) -> Option<String> {
     let params = card::extension_params(member.card.value.as_ref()?)?;
     params
         .get("invocation")
@@ -113,7 +114,7 @@ fn card_socket(member: &Member) -> Option<String> {
 /// Fetch a member's live surface by its card's own invocation
 /// facts — the card alone must be enough to wire the client
 /// (that is the profile's whole point).
-fn fetch_live(member: &Member) -> Result<client::LiveSurface, Failure> {
+pub(crate) fn fetch_live(member: &Member) -> Result<client::LiveSurface, Failure> {
     if let Some(socket) = card_socket(member) {
         let mut live = client::fetch_socket(&socket, CLIENT_TIMEOUT).map_err(|e| {
             Failure::domain(
@@ -823,4 +824,15 @@ pub fn task_contract_check(cfg: &Config, args: &Value) -> OpResult {
 /// partial | blocked — never a bare "done".
 pub fn task_run_check(cfg: &Config, args: &Value) -> OpResult {
     crate::taskgate::run_check(&cfg.state_dir, args)
+}
+
+/// extension_conformance_check — V5: probe one target
+/// (a fleet member by card invocation, or an explicit
+/// command) against the extension-conformance/1 receipt:
+/// surface checks plus the advertised extensions'
+/// lifecycles. Unknown advertised extensions block
+/// conformance. The check owns the processes it spawns;
+/// receipts are reported, never registered.
+pub fn extension_conformance_check(cfg: &Config, args: &Value) -> OpResult {
+    crate::extconf::check(cfg, args)
 }
