@@ -14,6 +14,18 @@
 //! is admitted only when its server.json registry name sits
 //! under `io.github.NTRanch/` — bespoke's census can never
 //! silently absorb a qompassai-side member.
+//!
+//! A member root may also host CO-LOCATED servers: further
+//! servers installed under the same /opt home, each declared
+//! by its own card pair under the root's specs dir
+//! (`<root>/specs/<name>/agent-card.json`). Discovery enrols
+//! each as a full member hanging off the root (see
+//! [`Member::root`]): its own invocation, card, and census,
+//! the root's install home and repo of record. Co-located
+//! servers are admitted only under roots bespoke already
+//! enrols — the root's admission carries them, and bespoke
+//! never scans a root it does not enrol. A specs
+//! subdirectory without an agent card is not a declaration.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -92,7 +104,7 @@ impl CardFacts {
 #[derive(Debug, Clone)]
 pub struct Member {
     pub name: String,
-    /// roster | opt-registry
+    /// roster | opt-registry | colocated
     pub roster_source: String,
     pub roster_commit: Option<String>,
     pub roster_note: Option<String>,
@@ -102,6 +114,17 @@ pub struct Member {
     pub card: CardFacts,
     pub server_json: Option<Value>,
     pub server_json_path: Option<PathBuf>,
+    /// The member root hosting this member, when this member
+    /// is a co-located server declared under that root's specs
+    /// dir; None for root members.
+    pub root: Option<String>,
+    /// The co-located servers this root hosts (root members
+    /// only; empty for co-located members themselves).
+    pub colocated: Vec<String>,
+    /// The directory holding this member's card pair:
+    /// `<opt_dir>/specs` for a root member,
+    /// `<opt_dir>/specs/<name>` for a co-located server.
+    pub specs_dir: PathBuf,
 }
 
 pub struct Fleet {
@@ -333,8 +356,13 @@ fn card_kind(value: &Value, server_json: &Option<Value>) -> Option<String> {
 
 /// File-level card checks (the census's view; live disagreement
 /// is card_verify's deeper check).
-fn card_facts(opt_dir: &Path, bins: &[String], server_json: &Option<Value>) -> CardFacts {
-    let path = opt_dir.join("specs").join("agent-card.json");
+fn card_facts(
+    specs_dir: &Path,
+    opt_dir: &Path,
+    bins: &[String],
+    server_json: &Option<Value>,
+) -> CardFacts {
+    let path = specs_dir.join("agent-card.json");
     if !path.exists() {
         return CardFacts {
             path: None,
@@ -501,6 +529,55 @@ pub fn discover(cfg: &Config) -> Fleet {
             members.push(member_facts(cfg, &entry, "opt-registry"));
         }
     }
+    // Co-located servers declared under the enrolled roots'
+    // specs dirs. A name already enrolled (any source) wins:
+    // a co-located declaration of the same name is skipped,
+    // never duplicated.
+    let root_count = members.len();
+    let mut enrolled: BTreeSet<String> = members.iter().map(|m| m.name.clone()).collect();
+    let mut colocated: Vec<Member> = Vec::new();
+    for root in members.iter().take(root_count) {
+        if root.install_state == InstallState::NoDir {
+            continue;
+        }
+        let specs = root.opt_dir.join("specs");
+        let Ok(read) = std::fs::read_dir(&specs) else {
+            continue;
+        };
+        let mut subs: Vec<String> = read
+            .flatten()
+            .filter_map(|d| {
+                if !d.path().is_dir() {
+                    return None;
+                }
+                let name = d.file_name().to_string_lossy().to_string();
+                if !plausible(&name) || enrolled.contains(&name) {
+                    return None;
+                }
+                if d.path().join("agent-card.json").exists() {
+                    Some(name)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        subs.sort();
+        for name in subs {
+            enrolled.insert(name.clone());
+            colocated.push(colocated_facts(root, &name));
+        }
+    }
+    // Roots name their co-located servers: the root is
+    // enrolled once, the servers hang off it.
+    for member in members.iter_mut().take(root_count) {
+        let root_name = member.name.clone();
+        member.colocated = colocated
+            .iter()
+            .filter(|m| m.root.as_deref() == Some(root_name.as_str()))
+            .map(|m| m.name.clone())
+            .collect();
+    }
+    members.extend(colocated);
     Fleet {
         roster_found: roster_text.is_some(),
         members,
@@ -526,13 +603,14 @@ fn member_facts(cfg: &Config, entry: &RosterEntry, source: &str) -> Member {
     } else {
         InstallState::Installed
     };
-    let server_json_path = opt_dir.join("specs").join("server.json");
+    let specs_dir = opt_dir.join("specs");
+    let server_json_path = specs_dir.join("server.json");
     let server_json = if server_json_path.exists() {
         read_json(&server_json_path).ok()
     } else {
         None
     };
-    let card = card_facts(&opt_dir, &bins, &server_json);
+    let card = card_facts(&specs_dir, &opt_dir, &bins, &server_json);
     Member {
         name: entry.name.clone(),
         roster_source: source.to_string(),
@@ -548,6 +626,68 @@ fn member_facts(cfg: &Config, entry: &RosterEntry, source: &str) -> Member {
         } else {
             None
         },
+        root: None,
+        colocated: Vec::new(),
+        specs_dir,
+    }
+}
+
+/// Facts for one co-located server: a server declared by a
+/// card pair under a member root's specs dir
+/// (`<root>/specs/<name>/`). It shares the root's install home
+/// (opt_dir, bin/) but carries its own card, server.json, and
+/// invocation; its repo of record is the root's repo.
+fn colocated_facts(root: &Member, name: &str) -> Member {
+    let specs_dir = root.opt_dir.join("specs").join(name);
+    let server_json_path = specs_dir.join("server.json");
+    let server_json = if server_json_path.exists() {
+        read_json(&server_json_path).ok()
+    } else {
+        None
+    };
+    // The server's own binary: the basename of its card's
+    // invocation command, when that file sits in the root's
+    // bin/. No binary -> no bins -> dir-empty, so regeneration
+    // refuses by name and the card facts flag the missing
+    // invocation path: a declaration pointing at a missing
+    // binary fails closed at both gates.
+    let mut bins: Vec<String> = Vec::new();
+    if let Ok(card) = read_json(&specs_dir.join("agent-card.json"))
+        && let Some(base) = crate::card::extension_params(&card)
+            .and_then(|p| p.get("invocation"))
+            .and_then(|i| i.get("command"))
+            .and_then(Value::as_str)
+            .and_then(|c| Path::new(c).file_name())
+    {
+        let base = base.to_string_lossy().to_string();
+        if root.opt_dir.join("bin").join(&base).is_file() {
+            bins.push(base);
+        }
+    }
+    let install_state = if bins.is_empty() {
+        InstallState::DirEmpty
+    } else {
+        InstallState::Installed
+    };
+    let card = card_facts(&specs_dir, &root.opt_dir, &bins, &server_json);
+    Member {
+        name: name.to_string(),
+        roster_source: "colocated".to_string(),
+        roster_commit: None,
+        roster_note: None,
+        opt_dir: root.opt_dir.clone(),
+        install_state,
+        bins,
+        card,
+        server_json,
+        server_json_path: if server_json_path.exists() {
+            Some(server_json_path)
+        } else {
+            None
+        },
+        root: Some(root.name.clone()),
+        colocated: Vec::new(),
+        specs_dir,
     }
 }
 

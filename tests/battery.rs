@@ -756,3 +756,177 @@ fn trim_suite_child_environment_is_scrubbed() {
         "the suite child inherited the caller's environment"
     );
 }
+
+// ---------- co-located servers (the member-root slot) ----------
+
+/// A fixture card carrying a registryName (the join invariant
+/// verify checks against the member's server.json).
+fn card_with_registry_name(
+    name: &str,
+    version: &str,
+    command: &str,
+    args: &[&str],
+    tools: &[&str],
+    registry_name: &str,
+) -> String {
+    let mut card: Value = serde_json::from_str(&card_json(name, version, command, args, tools))
+        .expect("fixture card parses");
+    card["capabilities"]["extensions"][0]["params"]["registryName"] = json!(registry_name);
+    card.to_string()
+}
+
+/// Extend a fixture fleet with a root member ("host", admitted
+/// via opt-registry) carrying co-located servers under its
+/// specs dir:
+/// - "host-tool": its own card pair + its own binary in the
+///   root's bin/ (an executable copy of the fake server),
+/// - "host-missing": a declaration whose binary does not exist,
+/// - "host-data": a specs subdirectory with data but no card
+///   (not a declaration, never enrolled),
+/// and a would-be co-located server under the Bloch-filtered
+/// "foreign" root, which bespoke must never enrol.
+fn build_colocated_fleet(tag: &str) -> (PathBuf, Config) {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, cfg) = build_fleet(tag);
+    let opt = cfg.opt_root.clone();
+    let fake_str = root.join("fake_server.py").display().to_string();
+    let host = opt.join("host");
+    write(&host.join("bin").join("host"), "#!/bin/sh\n");
+    let tool_bin = host.join("bin").join("host-tool");
+    write(&tool_bin, &format!("#!/usr/bin/python3\n{FAKE_SERVER}"));
+    std::fs::set_permissions(&tool_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let tool_cmd = tool_bin.display().to_string();
+    write(
+        &host.join("specs").join("server.json"),
+        &server_json("io.github.NTRanch/host", "1.2.3"),
+    );
+    write(
+        &host.join("specs").join("agent-card.json"),
+        &card_with_registry_name(
+            "Alpha",
+            "1.2.3",
+            "/usr/bin/python3",
+            &[&fake_str, "host_one"],
+            &["host_one"],
+            "io.github.NTRanch/host",
+        ),
+    );
+    write(
+        &host.join("specs").join("host-tool").join("agent-card.json"),
+        &card_with_registry_name(
+            "Alpha",
+            "1.2.3",
+            &tool_cmd,
+            &["tool_one,tool_two"],
+            &["tool_one", "tool_two"],
+            "io.github.NTRanch/host-tool",
+        ),
+    );
+    write(
+        &host.join("specs").join("host-tool").join("server.json"),
+        &server_json("io.github.NTRanch/host-tool", "1.2.3"),
+    );
+    let missing_cmd = host.join("bin").join("host-missing").display().to_string();
+    write(
+        &host.join("specs").join("host-missing").join("agent-card.json"),
+        &card_json("Alpha", "1.2.3", &missing_cmd, &[], &["missing_one"]),
+    );
+    write(&host.join("specs").join("host-data").join("data.json"), "{}");
+    // Under the foreign (qompassai-registered) root: bespoke
+    // does not enrol the root, so it never scans its specs.
+    write(
+        &opt
+            .join("foreign")
+            .join("specs")
+            .join("foreign-tool")
+            .join("agent-card.json"),
+        &card_json("Alpha", "1.2.3", "/usr/bin/python3", &[&fake_str, "x"], &["x"]),
+    );
+    (root, cfg)
+}
+
+#[test]
+fn colocated_servers_enrol_under_their_root() {
+    let (_root, cfg) = build_colocated_fleet("colocated-census");
+    let report = ops::fleet_census(&cfg).unwrap();
+    // 5 base members + host + host-tool + host-missing = 8.
+    // foreign-tool is never enrolled (its root is filtered).
+    assert_eq!(report["member_count"], 8, "{report}");
+    assert_eq!(report["root_count"], 6, "{report}");
+    assert_eq!(report["colocated_count"], 2, "{report}");
+    let members = report["members"].as_array().unwrap();
+    let by_name = |n: &str| members.iter().find(|m| m["name"] == n).unwrap().clone();
+    let tool = by_name("host-tool");
+    assert_eq!(tool["roster_source"], "colocated");
+    assert_eq!(tool["root"], "host");
+    assert_eq!(tool["install_state"], "installed");
+    assert_eq!(tool["bins"], json!(["host-tool"]));
+    assert_eq!(tool["card"]["state"], "present");
+    assert_eq!(tool["card"]["declared_tools"], 2);
+    let host = by_name("host");
+    assert_eq!(host["root"], Value::Null);
+    assert_eq!(host["colocated"], json!(["host-missing", "host-tool"]));
+    assert!(members.iter().all(|m| m["name"] != "foreign-tool"));
+}
+
+#[test]
+fn colocated_member_verifies_against_its_own_surface() {
+    let (_root, cfg) = build_colocated_fleet("colocated-verify");
+    let report = ops::card_verify(&cfg, &json!({"member": "host-tool"})).unwrap();
+    assert_eq!(report["verdict"], "agree", "{report}");
+    assert_eq!(report["live"]["tools"], json!(["tool_one", "tool_two"]));
+    let report = ops::card_verify(&cfg, &json!({"member": "host"})).unwrap();
+    assert_eq!(report["verdict"], "agree", "{report}");
+    assert_eq!(report["live"]["tools"], json!(["host_one"]));
+}
+
+#[test]
+fn colocated_missing_binary_fails_closed() {
+    let (_root, cfg) = build_colocated_fleet("colocated-missing");
+    let report = ops::fleet_census(&cfg).unwrap();
+    let members = report["members"].as_array().unwrap();
+    let missing = members.iter().find(|m| m["name"] == "host-missing").unwrap();
+    assert_eq!(missing["install_state"], "dir-empty", "{missing}");
+    assert_eq!(missing["card"]["state"], "disagreeing", "{missing}");
+    assert!(ops::card_verify(&cfg, &json!({"member": "host-missing"})).is_err());
+    let err = ops::card_regenerate(&cfg, &json!({"member": "host-missing"})).unwrap_err();
+    assert_eq!(err.code, "BSP-NOT-INSTALLED");
+}
+
+#[test]
+fn colocated_regenerate_writes_its_own_specs_dir() {
+    let (root, cfg) = build_colocated_fleet("colocated-regen");
+    // The root's mirror: a co-located server's repo of record
+    // is its root's repo.
+    std::fs::create_dir_all(root.join("mirrors").join("host")).unwrap();
+    let host_card_path = cfg
+        .opt_root
+        .join("host")
+        .join("specs")
+        .join("agent-card.json");
+    let host_card_before = std::fs::read_to_string(&host_card_path).unwrap();
+    let report = ops::card_regenerate(&cfg, &json!({"member": "host-tool"})).unwrap();
+    assert_eq!(report["regenerated"], true, "{report}");
+    assert!(
+        report["wrote"]
+            .as_str()
+            .unwrap()
+            .ends_with("host/specs/host-tool/agent-card.json"),
+        "{report}"
+    );
+    assert_eq!(report["server_json_restamped"], true, "{report}");
+    let staged = root
+        .join("mirrors")
+        .join("host")
+        .join(".well-known")
+        .join("host-tool");
+    assert!(staged.join("agent-card.json").exists());
+    assert!(staged.join("server.json").exists());
+    // The root's own card pair is byte-untouched.
+    assert_eq!(
+        std::fs::read_to_string(&host_card_path).unwrap(),
+        host_card_before
+    );
+    let report = ops::card_verify(&cfg, &json!({"member": "host-tool"})).unwrap();
+    assert_eq!(report["verdict"], "agree", "{report}");
+}
