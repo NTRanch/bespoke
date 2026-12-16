@@ -163,6 +163,27 @@ fn make_fixture(tag: &str) -> (Fixture, String) {
         &skills.join("local-sfw").join("references").join("NOTES.md"),
         "# notes\n",
     );
+    // The lane record the fixture skills reference
+    // (`~/workspace/fixture-lane/RECORD.md` under the
+    // fixture home): real, sealed under record-seal/1,
+    // and binding each skill's primary digest beside its
+    // licence line — adapt-check/2 resolves, verifies,
+    // and binds it; a bare RECORD.md token is not
+    // evidence (the adapt-check/1 fixture shape).
+    let record_body = format!(
+        "# Fixture lane record\n\n## local-clean\n\nLicence: MIT\nArtefact digest: {}\n\n## local-nolabel\n\nLicence: MIT\nArtefact digest: {}\n\n## local-sfw\n\nLicence: MIT\nArtefact digest: {}\n",
+        bespoke::seal::sha256_hex(clean_skill("local-clean", "nsfw").as_bytes()),
+        bespoke::seal::sha256_hex(unlabelled_skill("local-nolabel").as_bytes()),
+        bespoke::seal::sha256_hex(clean_skill("local-sfw", "sfw").as_bytes()),
+    );
+    write(
+        &base
+            .join("workspace")
+            .join("fixture-lane")
+            .join("RECORD.md"),
+        &bespoke::seal::seal_text(&record_body),
+    );
+
     (
         Fixture {
             base,
@@ -252,15 +273,15 @@ fn adapt_verify_clean_skill_is_adapted() {
     let cfg = config(&fx);
     let verdict = ops::adapt_verify(&cfg, &json!({"skill": "local-clean"})).expect("verify runs");
     assert_eq!(verdict["verdict"], json!("adapted"), "{verdict}");
-    assert_eq!(verdict["spec"], json!("adapt-check/1"));
+    assert_eq!(verdict["spec"], json!("adapt-check/2"));
     assert_eq!(verdict["bloch_label"], json!("nsfw"));
     let checks = verdict["checks"].as_array().expect("checks");
-    assert_eq!(checks.len(), 10);
+    assert_eq!(checks.len(), 11);
     let ac03 = checks
         .iter()
         .find(|c| c["check"] == json!("AC-03"))
         .expect("AC-03 row");
-    assert_eq!(ac03["status"], json!("skip"));
+    assert_eq!(ac03["status"], json!("pass"));
 }
 
 #[test]
@@ -407,7 +428,7 @@ fn skill_census_carries_adapt_verdicts_in_scope() {
     assert_eq!(clean["adapt"]["verdict"], json!("adapted"), "{clean}");
     assert_eq!(
         clean["adapt"]["checks"].as_array().expect("checks").len(),
-        10
+        11
     );
     // Unlabelled: the verdict rides too — it fails AC-08 in
     // both twins, and the failure must be visible here.
@@ -418,12 +439,12 @@ fn skill_census_carries_adapt_verdicts_in_scope() {
     assert_eq!(sfw["adapt"], Value::Null);
 }
 
-/// The probed surface: the built binary serves twelve
+/// The probed surface: the built binary serves sixteen
 /// tools, adapt_verify among them. This is the tool count
 /// of record for the branch (the card re-cut is cut from
 /// the same probe at landing).
 #[test]
-fn built_binary_serves_twelve_tools_with_adapt_verify() {
+fn built_binary_serves_sixteen_tools_with_adapt_verify() {
     let out = bespoke::client::fetch_stdio(
         env!("CARGO_BIN_EXE_bespoke"),
         &[],
@@ -431,7 +452,7 @@ fn built_binary_serves_twelve_tools_with_adapt_verify() {
     )
     .expect("the built binary answers a session");
     let names: Vec<&str> = out.tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names.len(), 12, "tools: {names:?}");
+    assert_eq!(names.len(), 16, "tools: {names:?}");
     assert!(names.contains(&"adapt_verify"), "tools: {names:?}");
     assert_eq!(out.server_name, "bespoke");
 }
