@@ -102,20 +102,20 @@ impl Config {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| file.opt_root.clone())
-            .unwrap_or_else(|_| PathBuf::from("/opt"));
+            .unwrap_or_else(|| PathBuf::from("/opt"));
         let roster_path = resolve_roster_with_file(&home, &opt_root, file.roster.as_deref());
         let mirror_root = std::env::var("BESPOKE_MIRROR_ROOT")
             .ok()
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| file.mirror_root.clone())
-            .unwrap_or_else(|_| home.join(".GH").join("NTRanch"));
+            .unwrap_or_else(|| home.join(".GH").join("NTRanch"));
         let state_dir = std::env::var("BESPOKE_STATE_DIR")
             .ok()
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| file.state_dir.clone())
-            .unwrap_or_else(|_| {
+            .unwrap_or_else(|| {
                 // XDG fleet standard (2026-12-08): runtime
                 // state lives under $XDG_DATA_HOME, whose spec
                 // fallback is ~/.local/share.
@@ -138,7 +138,7 @@ impl Config {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| file.catalogue_root.clone())
-            .unwrap_or_else(|_| mirror_root.join("boudoir"));
+            .unwrap_or_else(|| mirror_root.join("boudoir"));
         Config {
             opt_root,
             roster_path,
