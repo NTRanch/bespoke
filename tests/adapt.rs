@@ -452,7 +452,7 @@ fn built_binary_serves_sixteen_tools_with_adapt_verify() {
     )
     .expect("the built binary answers a session");
     let names: Vec<&str> = out.tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names.len(), 18, "tools: {names:?}");
+    assert_eq!(names.len(), 19, "tools: {names:?}");
     assert!(names.contains(&"adapt_verify"), "tools: {names:?}");
     assert_eq!(out.server_name, "bespoke");
 }
