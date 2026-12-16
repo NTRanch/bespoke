@@ -184,6 +184,72 @@ pub(crate) fn save_store(store_dir: &Path, store: &Store) -> Result<(), Failure>
     Ok(())
 }
 
+
+// ----------------------------------------------------------------
+// Store write lock (G1, 2026-12-16)
+//
+// The store is one document mutated by load→modify→save. Lane
+// close-outs (the G1 lifecycle) write it from many processes at
+// once; without serialisation, two writers each load, register
+// disjoint cards, and save — the second save silently drops the
+// first writer's cards (the atomic rename prevents torn files,
+// not lost updates), and both writers share one tmp path.
+// Mutating operations hold this advisory lock for their whole
+// load→modify→save cycle. Readers take no lock: the rename
+// gives them one consistent generation. The wait is bounded
+// (1200 tries × 25 ms = 30 s — sized from the planted
+// 16-writer race, whose queue drain measures ~6 s; a refusal
+// must mean a wedged or crashed holder, never a busy store);
+// a writer that cannot acquire fails
+// closed with BSP-REG-LOCK rather than waiting forever or
+// writing unlocked. A lock file left by a crashed writer is
+// therefore a named, visible refusal — an operator removes it;
+// no writer ever steals it silently.
+
+pub(crate) struct StoreLock {
+    path: PathBuf,
+}
+
+impl StoreLock {
+    pub(crate) fn acquire(store_dir: &Path) -> Result<StoreLock, Failure> {
+        fs::create_dir_all(store_dir)
+            .map_err(|e| io_failure("create registry store dir", e))?;
+        let path = store_dir.join("artifact-registry.lock");
+        for _ in 0..1200 {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    use std::io::Write;
+                    let _ = writeln!(file, "{}", std::process::id());
+                    return Ok(StoreLock { path });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(e) => return Err(io_failure("acquire registry store lock", e)),
+            }
+        }
+        Err(Failure::domain(
+            "BSP-REG-LOCK",
+            format!(
+                "registry store {} is locked by another writer after a 30 s bounded \
+                 wait; refusing rather than writing unlocked (a stale lock from a \
+                 crashed writer is removed by hand, never stolen)",
+                store_dir.display()
+            ),
+        ))
+    }
+}
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
 pub(crate) fn find_card<'a>(store: &'a Store, id: &str) -> Option<&'a Value> {
     store
         .artefacts
@@ -531,6 +597,7 @@ fn opt_str(args: &Value, key: &str) -> Option<String> {
 /// re-register an id, which supersedes its card; receipts
 /// earned against the old bytes go stale on their own).
 pub fn register(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
+    let _lock = StoreLock::acquire(store_dir)?;
     let id = arg_str(args, "id")?;
     if !id.contains(':') || id.trim().is_empty() {
         return Err(Failure::params(
@@ -685,6 +752,12 @@ pub fn card_verify(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
 /// status is read.
 pub fn gate_status(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
     let id = arg_str(args, "id")?;
+    // A submission mutates the store; a bare status read does not.
+    let _lock = if args.get("submit").is_some() {
+        Some(StoreLock::acquire(store_dir)?)
+    } else {
+        None
+    };
     let mut store = load_store(store_dir)?;
     let card = find_card(&store, &id)
         .cloned()

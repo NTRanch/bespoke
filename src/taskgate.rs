@@ -149,6 +149,10 @@ pub fn contract_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> 
             "argument `contract` must be an object".to_string(),
         ));
     }
+    // Storing the contract on a pass rewrites the store
+    // document; hold the write lock for the whole check so a
+    // concurrent registration is not lost under the save.
+    let _lock = crate::registry::StoreLock::acquire(store_dir)?;
     let store = load_store(store_dir)?;
     let task_id = field_str(contract, "task_id");
     let mut checks: Vec<Value> = Vec::new();
