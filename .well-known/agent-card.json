@@ -6,8 +6,8 @@
         "params": {
           "generatedFrom": {
             "date": "2026-12-16",
-            "generator": "gunsmith 0.9.0",
-            "sourceCommit": "06621d2"
+            "generator": "gunsmith 0.10.0",
+            "sourceCommit": "d9b9239"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -36,6 +36,8 @@
             "skill_census",
             "skill_trim",
             "skill_verify",
+            "task_contract_check",
+            "task_run_check",
             "tree_trim"
           ]
         },
@@ -85,7 +87,15 @@
       ]
     },
     {
-      "description": "artifact_card_verify: Recompute one registered artefact card against current bytes: class-known, lane-label, manifest-current and toolchain checks, each named, plus the derived admission status with its reasons; artifact_gate_status: One artefact's required gates (from its class) with each gate's live receipt state: valid | missing | failed | stale | invalid — a receipt is valid only while the artefact bytes, the toolchain, and its sealed digest-bound evidence record all still match; artifact_reconcile: Discovery against the registry: scan `roots` (default: the parents of registered roots) for child directories no card claims — unregistered output blocks acceptance — and name registered roots that have gone missing; artifact_register: File one typed artefact card in the V1 registry (artifact-registry/1): id (lane-qualified), class (closed-world table — an unknown class registers QUARANTINED, never validated), version, root (content manifest computed over it), owner, origin, producer identity/revision, optional content_label (omitted = unclassified = quarantined; the other lane's label is refused), toolchain_path/toolchain binding, dependencies [{id, digest}], stage, review_holds, supersedes (artifact_card_verify, artifact_gate_status, artifact_reconcile, artifact_register).",
+      "description": "artifact_card_verify: Recompute one registered artefact card against current bytes: class-known, lane-label, manifest-current and toolchain checks, each named, plus the derived admission status with its reasons; artifact_gate_status: One artefact's required gates (artifact_card_verify, artifact_gate_status, artifact_reconcile, artifact_register).",
+      "id": "bespoke-surface",
+      "name": "bespoke surface",
+      "tags": [
+        "mcp"
+      ]
+    },
+    {
+      "description": "task_contract_check: Validate one task contract (task-contract/1) against the V1 registry: spec and lane-qualified task_id; producer identity/revision declared; every declared input already registered at its declared digest; outputs declared with lane-qualified ids, roots, and closed-world classes; the contract's gate_ids covering every output class's required gates; positive resource_bounds (max_output_files / max_output_bytes per output); review_holds a list of names; task_run_check: Join the finished state to the stored contract for `task_id`, live from current bytes: declared inputs still registered at their contract digests; every declared output registered with the contract's class, root and producer, inside the contract's resource bounds, with no unregistered emitted child beside its root, and ADMITTED under the V1 receipt machinery (receipts re-validated against current bytes, toolchain, and their sealed digest-bound evidence records) (task_contract_check, task_run_check).",
       "id": "bespoke-surface",
       "name": "bespoke surface",
       "tags": [
@@ -100,5 +110,5 @@
       "url": "/opt/bespoke/bin/bespoke"
     }
   ],
-  "version": "0.6.0"
+  "version": "0.7.0"
 }
