@@ -6,8 +6,8 @@
         "params": {
           "generatedFrom": {
             "date": "2026-12-16",
-            "generator": "gunsmith 0.10.0",
-            "sourceCommit": "d9b9239"
+            "generator": "bespoke 0.8.0",
+            "sourceCommit": "25f934c"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -95,7 +95,7 @@
       ]
     },
     {
-      "description": "task_contract_check: Validate one task contract (task-contract/1) against the V1 registry: spec and lane-qualified task_id; producer identity/revision declared; every declared input already registered at its declared digest; outputs declared with lane-qualified ids, roots, and closed-world classes; the contract's gate_ids covering every output class's required gates; positive resource_bounds (max_output_files / max_output_bytes per output); review_holds a list of names; task_run_check: Join the finished state to the stored contract for `task_id`, live from current bytes: declared inputs still registered at their contract digests; every declared output registered with the contract's class, root and producer, inside the contract's resource bounds, with no unregistered emitted child beside its root, and ADMITTED under the V1 receipt machinery (receipts re-validated against current bytes, toolchain, and their sealed digest-bound evidence records) (task_contract_check, task_run_check).",
+      "description": "task_contract_check: Validate one task contract (task_contract_check, task_run_check).",
       "id": "bespoke-surface",
       "name": "bespoke surface",
       "tags": [
@@ -110,5 +110,5 @@
       "url": "/opt/bespoke/bin/bespoke"
     }
   ],
-  "version": "0.7.0"
+  "version": "0.8.0"
 }
