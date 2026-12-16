@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adapt;
+pub mod fileconfig;
 pub mod app;
 pub mod card;
 pub mod catalogue;
@@ -88,18 +89,32 @@ impl Config {
     /// Resolve from environment + defaults. Flags are applied by
     /// the caller after this.
     pub fn from_env() -> Config {
+        // The XDG config file layer: env vars keep precedence,
+        // flags are applied by the caller after this, and the
+        // compiled defaults close the chain. A malformed file
+        // warns once and the defaults stand.
+        let file = crate::fileconfig::FileConfig::load_or_default();
         let home = std::env::var("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."));
         let opt_root = std::env::var("BESPOKE_OPT_ROOT")
+            .ok()
+            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
+            .or_else(|| file.opt_root.clone())
             .unwrap_or_else(|_| PathBuf::from("/opt"));
-        let roster_path = resolve_roster(&home, &opt_root);
+        let roster_path = resolve_roster_with_file(&home, &opt_root, file.roster.as_deref());
         let mirror_root = std::env::var("BESPOKE_MIRROR_ROOT")
+            .ok()
+            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
+            .or_else(|| file.mirror_root.clone())
             .unwrap_or_else(|_| home.join(".GH").join("NTRanch"));
         let state_dir = std::env::var("BESPOKE_STATE_DIR")
+            .ok()
+            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
+            .or_else(|| file.state_dir.clone())
             .unwrap_or_else(|_| {
                 // XDG fleet standard (2026-12-08): runtime
                 // state lives under $XDG_DATA_HOME, whose spec
@@ -110,12 +125,19 @@ impl Config {
                     _ => home.join(".local").join("share").join("bespoke"),
                 }
             });
-        let skills_roots = vec![home.join("workspace").join("custom-skills")];
+        let skills_roots = if file.skills_roots.is_empty() {
+            vec![home.join("workspace").join("custom-skills")]
+        } else {
+            file.skills_roots.clone()
+        };
         let trim_roots = std::env::var_os("BESPOKE_TRIM_ROOTS")
             .map(|value| std::env::split_paths(&value).collect())
-            .unwrap_or_default();
+            .unwrap_or_else(|| file.trim_roots.clone());
         let catalogue_root = std::env::var("BESPOKE_CATALOGUE_ROOT")
+            .ok()
+            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
+            .or_else(|| file.catalogue_root.clone())
             .unwrap_or_else(|_| mirror_root.join("boudoir"));
         Config {
             opt_root,
@@ -136,10 +158,25 @@ impl Config {
 /// candidate is returned so the census can report the roster as
 /// missing rather than guess.
 fn resolve_roster(home: &std::path::Path, opt_root: &std::path::Path) -> PathBuf {
+    resolve_roster_with_file(home, opt_root, None)
+}
+
+/// Roster resolution with the config file's `roster` setting
+/// layered under `$BESPOKE_ROSTER`.
+fn resolve_roster_with_file(
+    home: &std::path::Path,
+    opt_root: &std::path::Path,
+    file_roster: Option<&std::path::Path>,
+) -> PathBuf {
     if let Ok(p) = std::env::var("BESPOKE_ROSTER")
         && !p.is_empty()
     {
         return PathBuf::from(p);
+    }
+    if let Some(p) = file_roster
+        && !p.as_os_str().is_empty()
+    {
+        return p.to_path_buf();
     }
     let candidates = [
         opt_root
