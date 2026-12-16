@@ -105,9 +105,15 @@ pub fn known_classes() -> Vec<&'static str> {
 // Store
 
 #[derive(Debug, Default)]
-struct Store {
-    artefacts: Vec<Value>,
-    receipts: Vec<Value>,
+pub(crate) struct Store {
+    pub(crate) artefacts: Vec<Value>,
+    pub(crate) receipts: Vec<Value>,
+    /// V3 task contracts (`task-contract/1`), stored by
+    /// `task_contract_check` only after validation; the
+    /// run gate (crate::taskgate) joins finished outputs
+    /// against them. Same store, same file — no second
+    /// ledger.
+    pub(crate) contracts: Vec<Value>,
 }
 
 fn store_path(store_dir: &Path) -> PathBuf {
@@ -118,7 +124,7 @@ fn io_failure(what: &str, e: std::io::Error) -> Failure {
     Failure::domain("BSP-REG-IO", format!("{what}: {e}"))
 }
 
-fn load_store(store_dir: &Path) -> Result<Store, Failure> {
+pub(crate) fn load_store(store_dir: &Path) -> Result<Store, Failure> {
     let path = store_path(store_dir);
     if !path.exists() {
         return Ok(Store::default());
@@ -149,18 +155,25 @@ fn load_store(store_dir: &Path) -> Result<Store, Failure> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let contracts = doc
+        .get("contracts")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     Ok(Store {
         artefacts,
         receipts,
+        contracts,
     })
 }
 
-fn save_store(store_dir: &Path, store: &Store) -> Result<(), Failure> {
+pub(crate) fn save_store(store_dir: &Path, store: &Store) -> Result<(), Failure> {
     fs::create_dir_all(store_dir).map_err(|e| io_failure("create registry store dir", e))?;
     let doc = json!({
         "spec": REGISTRY_SPEC,
         "artefacts": store.artefacts,
         "receipts": store.receipts,
+        "contracts": store.contracts,
     });
     let text = serde_json::to_string_pretty(&doc)
         .map_err(|e| io_failure("serialise registry store", std::io::Error::other(e)))?;
@@ -171,11 +184,19 @@ fn save_store(store_dir: &Path, store: &Store) -> Result<(), Failure> {
     Ok(())
 }
 
-fn find_card<'a>(store: &'a Store, id: &str) -> Option<&'a Value> {
+pub(crate) fn find_card<'a>(store: &'a Store, id: &str) -> Option<&'a Value> {
     store
         .artefacts
         .iter()
         .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
+}
+
+/// One stored task contract by task id (V3).
+pub(crate) fn find_contract<'a>(store: &'a Store, task_id: &str) -> Option<&'a Value> {
+    store
+        .contracts
+        .iter()
+        .find(|c| c.get("task_id").and_then(Value::as_str) == Some(task_id))
 }
 
 // ----------------------------------------------------------------
@@ -471,6 +492,15 @@ fn evaluate(store: &Store, card: &Value) -> (String, Vec<GateEval>, Vec<String>)
     } else {
         ("registered".to_string(), evals, reasons)
     }
+}
+
+/// The derived admission state of one card and the
+/// reasons behind it — the V3 run gate's per-output join
+/// (crate::taskgate). Recomputed from current bytes, like
+/// every admission read in this module.
+pub(crate) fn admission(store: &Store, card: &Value) -> (String, Vec<String>) {
+    let (status, _, reasons) = evaluate(store, card);
+    (status, reasons)
 }
 
 fn card_view(store: &Store, card: &Value) -> Value {

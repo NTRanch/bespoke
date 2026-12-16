@@ -42,6 +42,7 @@ pub mod seal;
 pub mod server;
 pub mod skills;
 pub mod skillserve;
+pub mod taskgate;
 pub mod trim;
 pub mod trimgate;
 pub mod tui;

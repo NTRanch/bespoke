@@ -1,4 +1,4 @@
-//! The twelve operations, shared verbatim by the MCP server,
+//! The eighteen operations, shared verbatim by the MCP server,
 //! the CLI, and the TUI. Domain failures carry stable `BSP-*`
 //! codes as error content; malformed arguments are params
 //! failures (surfaced as `-32602` by the server face).
@@ -20,7 +20,7 @@ use crate::fleet::{self, Fleet, InstallState, Member};
 use crate::skills;
 use crate::trim;
 
-pub const OWN_TOOLS: [&str; 16] = [
+pub const OWN_TOOLS: [&str; 18] = [
     "fleet_census",
     "card_verify",
     "card_regenerate",
@@ -31,6 +31,8 @@ pub const OWN_TOOLS: [&str; 16] = [
     "artifact_card_verify",
     "artifact_gate_status",
     "artifact_reconcile",
+    "task_contract_check",
+    "task_run_check",
     "drift_report",
     "skill_trim",
     "tree_trim",
@@ -774,4 +776,26 @@ pub fn artifact_gate_status(cfg: &Config, args: &Value) -> OpResult {
 /// which blocks acceptance.
 pub fn artifact_reconcile(cfg: &Config, args: &Value) -> OpResult {
     crate::registry::reconcile(&cfg.state_dir, args)
+}
+
+/// task_contract_check — validate one task contract
+/// (task-contract/1) against the V1 registry: declared
+/// inputs registered at their declared digests, outputs
+/// in closed-world classes, gate coverage, producer and
+/// resource bounds declared. A passing contract is
+/// stored under its task id; a failing one is stored
+/// nowhere.
+pub fn task_contract_check(cfg: &Config, args: &Value) -> OpResult {
+    crate::taskgate::contract_check(&cfg.state_dir, args)
+}
+
+/// task_run_check — join the finished state to the
+/// stored contract for a task id: every output
+/// registered with the contract's class, root and
+/// producer, inside its resource bounds, no
+/// unregistered emitted child beside it, and ADMITTED
+/// under the V1 receipt machinery. Verdict: accepted |
+/// partial | blocked — never a bare "done".
+pub fn task_run_check(cfg: &Config, args: &Value) -> OpResult {
+    crate::taskgate::run_check(&cfg.state_dir, args)
 }

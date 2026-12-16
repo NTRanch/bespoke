@@ -65,6 +65,15 @@ const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manag
     record still verifies against current bytes), and \
     artifact_reconcile scans roots for unregistered output, which \
     blocks acceptance. Admission is derived, never stored. \
+    The task_* tools are the V3 task/run gate over the same store: \
+    task_contract_check validates a task-contract/1 declaration \
+    (inputs registered at their declared digests, produced classes, \
+    producer, output paths, gate IDs, resource bounds, review holds) \
+    and stores it on a pass; task_run_check joins the finished \
+    outputs to the stored contract — class, root, producer, bounds, \
+    no unregistered emitted child, and admission under the receipt \
+    machinery — and derives accepted | partial | blocked. A task is \
+    never accepted on a lifecycle 'done'. \
     drift_report lists every disagreement as one \
     roll of failures, and skill_trim / tree_trim run the nanolize freeze-trim pipeline \
     (census, freeze-proposal, freeze, verify) over the NSFW side's own skills and trees, \
@@ -262,6 +271,23 @@ fn tool_definitions() -> Vec<Tool> {
             ),
         ),
         (
+            "task_contract_check",
+            "Task contract check",
+            "Validate one task contract (task-contract/1) against the V1 registry: spec and lane-qualified task_id; producer identity/revision declared; every declared input already registered at its declared digest; outputs declared with lane-qualified ids, roots, and closed-world classes; the contract's gate_ids covering every output class's required gates; positive resource_bounds (max_output_files / max_output_bytes per output); review_holds a list of names. A passing contract is stored in the registry store under its task id and returned with its contract_digest; a failing contract is stored nowhere. Receipts for the gates a contract names are still earned through artifact_gate_status — this check validates and files the declaration, it forges no evidence.",
+            (false, false, true, false),
+            schema(
+                &[("contract", json!({"type": "object"}))],
+                &["contract"],
+            ),
+        ),
+        (
+            "task_run_check",
+            "Task run check",
+            "Join the finished state to the stored contract for `task_id`, live from current bytes: declared inputs still registered at their contract digests; every declared output registered with the contract's class, root and producer, inside the contract's resource bounds, with no unregistered emitted child beside its root, and ADMITTED under the V1 receipt machinery (receipts re-validated against current bytes, toolchain, and their sealed digest-bound evidence records). Verdict: accepted | partial (only review holds outstanding) | blocked (every deficit named per output). A lifecycle 'done' is not acceptance; a task whose outputs were never registered is blocked — the C2 uncited-done shape.",
+            READ_HINTS,
+            schema(&[("task_id", s())], &["task_id"]),
+        ),
+        (
             "drift_report",
             "Drift report",
             "Every disagreement as one list: card file-level disagreements and staleness, repo-standard tier gaps in member mirrors, malformed skills, and pass-voided trim records; with `live: true`, a live card_verify per installed MCP member is folded in.",
@@ -375,6 +401,8 @@ fn dispatch(cfg: &Config, name: &str, args: &Value) -> ops::OpResult {
         "artifact_card_verify" => ops::artifact_card_verify(cfg, args),
         "artifact_gate_status" => ops::artifact_gate_status(cfg, args),
         "artifact_reconcile" => ops::artifact_reconcile(cfg, args),
+        "task_contract_check" => ops::task_contract_check(cfg, args),
+        "task_run_check" => ops::task_run_check(cfg, args),
         "drift_report" => ops::drift_report(cfg, args),
         "skill_trim" => trim::skill_trim(cfg, args),
         "tree_trim" => trim::tree_trim(cfg, args),
