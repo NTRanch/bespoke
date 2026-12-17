@@ -385,11 +385,19 @@ fn frontmatter_of(text: &str) -> &str {
 /// end of the paragraph), the estate's usual place for the
 /// licence statement.
 fn provenance_block(corpus: &str) -> Option<String> {
-    let lower = corpus.to_lowercase();
-    let idx = lower.find("provenance")?;
+    // Search ASCII in the original bytes: Unicode lowercasing can change
+    // byte offsets before the match (for example, capital dotted I).
+    let idx = corpus
+        .as_bytes()
+        .windows(b"provenance".len())
+        .position(|window| window.eq_ignore_ascii_case(b"provenance"))?;
     let tail = &corpus[idx..];
-    let end = tail.find("\n\n").unwrap_or(tail.len().min(1600));
-    Some(tail[..end.min(1600)].to_string())
+    let mut end = tail.find("\n\n").unwrap_or(tail.len()).min(1600);
+    // Keep the existing byte bound without splitting a UTF-8 code point.
+    while !tail.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(tail[..end].to_string())
 }
 
 /// The licence the artefact states, by the spec's search
@@ -1747,5 +1755,37 @@ mod tests {
             json!(true)
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod provenance_utf8_regression {
+    use super::provenance_block;
+
+    #[test]
+    fn provenance_byte_limit_preserves_utf8() {
+        for character in ['§', '€', '𐀀'] {
+            let input = format!("provenance{}{} end", "a".repeat(1589), character);
+            let result = provenance_block(&input).expect("provenance found");
+            assert_eq!(result.len(), 1599);
+            assert!(input.starts_with(&result));
+        }
+    }
+
+    #[test]
+    fn provenance_match_uses_original_byte_offsets() {
+        let input = "İ PROVENANCE MIT\n\nnext";
+        assert_eq!(provenance_block(input).as_deref(), Some("PROVENANCE MIT"));
+    }
+
+    #[test]
+    fn provenance_ascii_and_absent_controls() {
+        assert_eq!(
+            provenance_block("x provenance MIT\n\nnext").as_deref(),
+            Some("provenance MIT")
+        );
+        assert_eq!(provenance_block("no license paragraph"), None);
+        let input = format!("provenance{}", "a".repeat(1700));
+        assert_eq!(provenance_block(&input).unwrap().len(), 1600);
     }
 }
