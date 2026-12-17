@@ -438,6 +438,13 @@ pub fn build_card(
     {
         params["invocation"]["socket"] = json!(sock);
     }
+    // Every other key in the existing params is hand-authored
+    // (an a2a block, a profiles list): carry it over unchanged.
+    if let (Some(old), Some(new)) = (extension_params(&existing), params.as_object_mut()) {
+        for (key, value) in old {
+            new.entry(key.as_str()).or_insert_with(|| value.clone());
+        }
+    }
     let name = existing
         .get("name")
         .and_then(Value::as_str)

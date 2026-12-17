@@ -931,3 +931,56 @@ fn colocated_regenerate_writes_its_own_specs_dir() {
     let report = ops::card_verify(&cfg, &json!({"member": "host-tool"})).unwrap();
     assert_eq!(report["verdict"], "agree", "{report}");
 }
+
+/// Edit host-tool's card params, regenerate, and hand back the
+/// card file's text with the params the edit left behind.
+fn regenerate_with_params(tag: &str, edit: impl FnOnce(&mut Value)) -> (String, Value, Value) {
+    let (_root, cfg) = build_colocated_fleet(tag);
+    let path = cfg.opt_root.join("host/specs/host-tool/agent-card.json");
+    let mut card: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    edit(&mut card["capabilities"]["extensions"][0]["params"]);
+    write(&path, &card.to_string());
+    ops::card_regenerate(&cfg, &json!({"member": "host-tool"})).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let after: Value = serde_json::from_str(&text).unwrap();
+    let before = card["capabilities"]["extensions"][0]["params"].clone();
+    let after = after["capabilities"]["extensions"][0]["params"].clone();
+    (text, before, after)
+}
+
+#[test]
+fn regenerate_keeps_params_it_does_not_author() {
+    // phlow's a2a block, neemu's profiles (no `name`, so not a
+    // launch declaration), and keys no generator has heard of.
+    let (_, before, after) = regenerate_with_params("params-keep", |p| {
+        p["a2a"] =
+            json!({"transport": "http-loopback", "skills": 1, "approvalGate": "ask — first"});
+        p["defaultProfile"] = json!("core");
+        p["profiles"] = json!([{"profile": "core", "description": "Default.",
+            "invocation": {"command": "/opt/x", "args": ["--profile", "core"]}}]);
+        p["x-unknown"] = json!({"z": [1, 2.5, null, {"b": 1, "a": ""}], "a": false});
+        p["x-null"] = Value::Null;
+    });
+    for key in ["a2a", "defaultProfile", "profiles", "x-unknown", "x-null"] {
+        assert!(after.get(key).is_some(), "{key} was dropped");
+        assert_eq!(after[key].to_string(), before[key].to_string(), "{key}");
+    }
+}
+
+#[test]
+fn regenerate_never_revives_stale_authored_params() {
+    // Adversarial: carrying keys over must not shield a wrong
+    // value under a key the generator does author.
+    let (text, _, after) = regenerate_with_params("params-stale", |p| {
+        p["tools"] = json!(["ghost_tool"]);
+        p["interface"] = json!("STALE");
+        p["implementation"] = json!("STALE");
+        p["registryName"] = json!("io.github.NTRanch/STALE");
+        p["invocation"]["protocolEra"] = json!("STALE");
+        p["invocation"]["oldFlag"] = json!("STALE");
+        p["generatedFrom"] = json!({"generator": "STALE", "sourceCommit": "STALE"});
+    });
+    assert!(!text.contains("STALE"), "{text}");
+    assert!(!text.contains("ghost_tool"), "{text}");
+    assert_eq!(after["tools"], json!(["tool_one", "tool_two"]));
+}
