@@ -108,6 +108,7 @@ fn submit_gate(cfg: &Config, id: &str, card: &Value, gate: &str, record: &Path) 
 
 /// A contract over one input and one output; the
 /// caller tunes holds and bounds.
+#[allow(clippy::too_many_arguments)]
 fn contract(
     task_id: &str,
     input_id: &str,

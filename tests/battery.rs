@@ -783,6 +783,7 @@ fn card_with_registry_name(
 /// - "host-missing": a declaration whose binary does not exist,
 /// - "host-data": a specs subdirectory with data but no card
 ///   (not a declaration, never enrolled),
+///
 /// and a would-be co-located server under the Bloch-filtered
 /// "foreign" root, which bespoke must never enrol.
 fn build_colocated_fleet(tag: &str) -> (PathBuf, Config) {

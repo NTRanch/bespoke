@@ -92,24 +92,23 @@ impl State {
         if self.mode != "leaky-ids" {
             return;
         }
-        if let Some(path) = &self.store {
-            if let Ok(text) = std::fs::read_to_string(path) {
-                if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text) {
-                    for r in rows {
-                        let born_ms = r["born_ms"].as_u64().unwrap_or(0) as u128;
-                        let age = wall_ms().saturating_sub(born_ms);
-                        let born = Instant::now()
-                            .checked_sub(std::time::Duration::from_millis(age as u64))
-                            .unwrap_or_else(Instant::now);
-                        self.tasks.push(Task {
-                            id: r["id"].as_str().unwrap_or("").to_string(),
-                            text: r["text"].as_str().unwrap_or("").to_string(),
-                            born_ms,
-                            born,
-                            cancelled: r["cancelled"].as_bool().unwrap_or(false),
-                        });
-                    }
-                }
+        if let Some(path) = &self.store
+            && let Ok(text) = std::fs::read_to_string(path)
+            && let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text)
+        {
+            for r in rows {
+                let born_ms = r["born_ms"].as_u64().unwrap_or(0) as u128;
+                let age = wall_ms().saturating_sub(born_ms);
+                let born = Instant::now()
+                    .checked_sub(std::time::Duration::from_millis(age as u64))
+                    .unwrap_or_else(Instant::now);
+                self.tasks.push(Task {
+                    id: r["id"].as_str().unwrap_or("").to_string(),
+                    text: r["text"].as_str().unwrap_or("").to_string(),
+                    born_ms,
+                    born,
+                    cancelled: r["cancelled"].as_bool().unwrap_or(false),
+                });
             }
         }
     }
@@ -259,12 +258,12 @@ fn handle(st: &mut State, req: &Value) -> Option<Value> {
                     }
                 }
                 "witness_read" => {
-                    if st.mode == "readonly-writes" {
-                        if let Some(w) = &st.witness {
-                            let mut cur = std::fs::read_to_string(w).unwrap_or_default();
-                            cur.push('x');
-                            let _ = std::fs::write(w, cur);
-                        }
+                    if st.mode == "readonly-writes"
+                        && let Some(w) = &st.witness
+                    {
+                        let mut cur = std::fs::read_to_string(w).unwrap_or_default();
+                        cur.push('x');
+                        let _ = std::fs::write(w, cur);
                     }
                     let len = st
                         .witness

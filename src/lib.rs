@@ -157,17 +157,12 @@ impl Config {
     }
 }
 
-/// Roster resolution order: `$BESPOKE_ROSTER`, the installed
+/// Roster resolution order: `$BESPOKE_ROSTER`, the config
+/// file's `roster` setting, the installed
 /// copy under bespoke's own /opt specs, the build seat's tree
 /// copy. First existing path wins; if none exists the installed
 /// candidate is returned so the census can report the roster as
 /// missing rather than guess.
-fn resolve_roster(home: &std::path::Path, opt_root: &std::path::Path) -> PathBuf {
-    resolve_roster_with_file(home, opt_root, None)
-}
-
-/// Roster resolution with the config file's `roster` setting
-/// layered under `$BESPOKE_ROSTER`.
 fn resolve_roster_with_file(
     home: &std::path::Path,
     opt_root: &std::path::Path,

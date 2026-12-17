@@ -512,10 +512,11 @@ fn digest_of(command: &str) -> Option<String> {
 fn recorded_digest(card: &Value, server_json: &Option<Value>) -> Option<String> {
     let hunt = |v: &Value| -> Option<String> {
         for key in ["sha256", "digest", "executable_digest"] {
-            if let Some(d) = find_key(v, key, FIND_DEPTH).and_then(Value::as_str) {
-                if d.len() == 64 && d.chars().all(|c| c.is_ascii_hexdigit()) {
-                    return Some(d.to_string());
-                }
+            if let Some(d) = find_key(v, key, FIND_DEPTH).and_then(Value::as_str)
+                && d.len() == 64
+                && d.chars().all(|c| c.is_ascii_hexdigit())
+            {
+                return Some(d.to_string());
             }
         }
         None
@@ -1676,15 +1677,15 @@ pub fn check(cfg: &Config, args: &Value) -> OpResult {
         if surface.server_version.is_none() {
             problems.push("discover carries no serverInfo version".to_string());
         }
-        if let (Some(w), Some(g)) = (&want_name, &surface.server_name) {
-            if w != g {
-                problems.push(format!("name: live {g} vs server.json {w}"));
-            }
+        if let (Some(w), Some(g)) = (&want_name, &surface.server_name)
+            && w != g
+        {
+            problems.push(format!("name: live {g} vs server.json {w}"));
         }
-        if let (Some(w), Some(g)) = (&want_version, &surface.server_version) {
-            if w != g {
-                problems.push(format!("version: live {g} vs server.json {w}"));
-            }
+        if let (Some(w), Some(g)) = (&want_version, &surface.server_version)
+            && w != g
+        {
+            problems.push(format!("version: live {g} vs server.json {w}"));
         }
         if problems.is_empty() {
             checks.pass(
@@ -1787,10 +1788,10 @@ pub fn check(cfg: &Config, args: &Value) -> OpResult {
                     "idempotentHint",
                     "openWorldHint",
                 ] {
-                    if let Some(v) = ann.get(key) {
-                        if !v.is_boolean() {
-                            problems.push(format!("{name}: annotation {key} is not a boolean"));
-                        }
+                    if let Some(v) = ann.get(key)
+                        && !v.is_boolean()
+                    {
+                        problems.push(format!("{name}: annotation {key} is not a boolean"));
                     }
                 }
             }

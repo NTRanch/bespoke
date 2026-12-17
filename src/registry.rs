@@ -525,11 +525,10 @@ fn evaluate(store: &Store, card: &Value) -> (String, Vec<GateEval>, Vec<String>)
         let latest = store
             .receipts
             .iter()
-            .filter(|r| {
+            .rfind(|r| {
                 r.get("artefact_id").and_then(Value::as_str) == Some(id)
                     && r.get("gate").and_then(Value::as_str) == Some(gate)
-            })
-            .last();
+            });
         let (state, detail) = match latest {
             None => ("missing", "no receipt submitted for this gate".to_string()),
             Some(r) => receipt_state(r, card, &manifest.digest, &toolchain),
