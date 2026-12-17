@@ -6,8 +6,8 @@
         "params": {
           "generatedFrom": {
             "date": "2026-12-16",
-            "generator": "gunsmith 0.12.0",
-            "sourceCommit": "feb5bc9"
+            "generator": "bespoke 0.10.0",
+            "sourceCommit": "2249d3a"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -104,7 +104,7 @@
       ]
     },
     {
-      "description": "extension_conformance_check: V5 protocol and installed-surface conformance: spawn one target — a fleet member by card invocation, or an explicit command — and run the extension-conformance/1 checks (protocol kind, discover identity, protocol version, paginated tools/list against the card, tool schemas, launch profiles, config invocation, executable digest, card agreement, known-extension gate), plus the advertised extensions' lifecycles: SEP-2663 tasks in full (declared creation, unguessable ids, terminal poll with inline result/error, cancel behaviour, unknown ids, undeclared synchronous shape, session binding, resume where claimed), events poll, skills list/get, UI declaration, and a fixture-gated read-only no-write witness with a write positive control (extension_conformance_check).",
+      "description": "extension_conformance_check: V5 protocol and installed-surface conformance: spawn one target — a fleet member by card invocation, or an explicit command — and run the extension-conformance/1 checks (extension_conformance_check).",
       "id": "bespoke-surface",
       "name": "bespoke surface",
       "tags": [
@@ -119,5 +119,5 @@
       "url": "/opt/bespoke/bin/bespoke"
     }
   ],
-  "version": "0.9.0"
+  "version": "0.10.0"
 }
