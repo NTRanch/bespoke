@@ -1,0 +1,28 @@
+{
+ "format": "ntranch-tooling-index/1",
+ "entry": {
+  "slug": "bespoke",
+  "kind": "mcp-server",
+  "name": "ai.ntranch/bespoke",
+  "binary": "/opt/bespoke/bin/bespoke",
+  "companion_binaries": [],
+  "config_dir": "~/.config/bespoke",
+  "data_home": "~/.local/share/bespoke",
+  "env_vars": [],
+  "transport": "stdio + CLI verbs",
+  "live": {
+   "bespoke_verify": "match (name, version 0.9.0)",
+   "tools_census_of_record": "11 (2026-12-14 card); CLI verb surface verified firsthand 2026-12-16"
+  },
+  "tasks": {
+   "task_augmented": "surface owner",
+   "evidence": "bespoke CLI carries task-contract <contract.json> and task-run <task-id> verbs (usage line, verified 2026-12-16)"
+  },
+  "skills_over_mcp": {
+   "surface": "skills-list [--cursor] / skills-get <uri>, paginated, skill:// URIs, sha256 resource digests",
+   "live": "skills-list answered firsthand 2026-12-16 (cursor bsk1:50)",
+   "root": "primo ~/.local/share/skills",
+   "freshness": "bespoke census/drift vs registry snapshot supersession; the registry indexes only content_label nsfw/nsfw-pure members (Bloch lane law)"
+  }
+ }
+}

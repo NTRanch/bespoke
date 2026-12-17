@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>NTRanch Registry — changes</title>
+  <id>urn:ntranch-registry:changes:2026-12-14T20:11:32Z</id>
+  <updated>2026-12-14T20:11:32Z</updated>
+  <entry>
+    <title>io.github.NTRanch/ache — added</title>
+    <id>urn:ntranch-registry:2026-12-14T20:11:32Z:ache:added</id>
+    <updated>2026-12-14T20:11:32Z</updated>
+    <summary>io.github.NTRanch/ache added at version 1.6.1</summary>
+    <link href="https://github.com/NTRanch/ache" />
+  </entry>
+  <entry>
+    <title>io.github.NTRanch/bespoke — added</title>
+    <id>urn:ntranch-registry:2026-12-14T20:11:32Z:bespoke:added</id>
+    <updated>2026-12-14T20:11:32Z</updated>
+    <summary>io.github.NTRanch/bespoke added at version 0.4.0</summary>
+    <link href="https://github.com/NTRanch/bespoke" />
+  </entry>
+  <entry>
+    <title>ntranch-skill-index — seeded</title>
+    <id>urn:ntranch-registry:2026-12-14T20:11:32Z:skills:seeded</id>
+    <updated>2026-12-14T20:11:32Z</updated>
+    <summary>3 nsfw / nsfw-pure labelled skills seeded into ntranch-skill-index/1</summary>
+    <link href="https://github.com/NTRanch/registry" />
+  </entry>
+</feed>

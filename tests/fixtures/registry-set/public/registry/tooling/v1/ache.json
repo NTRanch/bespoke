@@ -1,0 +1,25 @@
+{
+ "format": "ntranch-tooling-index/1",
+ "entry": {
+  "slug": "ache",
+  "kind": "mcp-server",
+  "name": "ai.ntranch/ache",
+  "binary": "/opt/ache/bin/ache",
+  "companion_binaries": [
+   "/opt/ache/bin/ache-gui"
+  ],
+  "config_dir": "~/.config/ache",
+  "data_home": null,
+  "data_home_note": "verified absent 2026-12-16 — ache keeps no ~/.local/share home",
+  "env_vars": [],
+  "transport": "stdio",
+  "live": {
+   "bespoke_verify": "match (name, version 1.6.1)",
+   "tools_census_of_record": 16
+  },
+  "tasks": {
+   "task_augmented": false,
+   "evidence": "no tasks wiring of record"
+  }
+ }
+}

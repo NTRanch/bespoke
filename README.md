@@ -25,7 +25,10 @@ One Rust library, three faces (dual-usability):
   [--stage S] | catalogue | catalogue-queue <entry> <kind>
   <evidence> | catalogue-enrol <queue-id> <new-ref>
   --gate <gate>=<evidence>...`, printing the same JSON the
-  tools return.
+  tools return. CLI only: `bespoke registry-verify <root>
+  [--format F] [--skill-files DIR]` checks a published
+  registry file set (snapshot, member files, index, Atom
+  feed) and exits 1 when they disagree.
 - **TUI** — `bespoke tui`: the ratatui roll-call (Members /
   Drift / Skills, `v` verifies the selected member live).
 

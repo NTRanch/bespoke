@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:ntranch-registry:tooling:changes</id>
+  <title>NTRanch registry — tooling changes</title>
+  <updated>2026-12-17T03:20:45Z</updated>
+  <entry>
+    <id>urn:ntranch-registry:tooling:ache</id>
+    <title>ache (mcp-server)</title>
+    <updated>2026-12-17T03:20:45Z</updated>
+    <summary>Tooling census entry: ai.ntranch/ache — binary /opt/ache/bin/ache.</summary>
+  </entry>
+  <entry>
+    <id>urn:ntranch-registry:tooling:bespoke</id>
+    <title>bespoke (mcp-server)</title>
+    <updated>2026-12-17T03:20:45Z</updated>
+    <summary>Tooling census entry: ai.ntranch/bespoke — binary /opt/bespoke/bin/bespoke.</summary>
+  </entry>
+  <entry>
+    <id>urn:ntranch-registry:tooling:porta-nsfw</id>
+    <title>porta-nsfw (gateway)</title>
+    <updated>2026-12-17T03:20:45Z</updated>
+    <summary>Tooling census entry: ai.ntranch/porta-nsfw — binary ~/.local/share/porta-nsfw/bin/porta.</summary>
+  </entry>
+</feed>

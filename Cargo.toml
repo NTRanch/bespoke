@@ -18,6 +18,8 @@ toml = "0.9"
 # Freeze hashes for the boudoir catalogue write path: SHA-256
 # over the canonical byte form (boudoir FORMATS.md).
 sha2 = "0.10"
+# Read-only XML parser for the registry Atom feeds (src/regverify.rs).
+roxmltree = "0.21"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 ratatui = "0.29"
 crossterm = "0.28"

@@ -1,0 +1,32 @@
+{
+ "format": "ntranch-skill-index/1",
+ "snapshot": {
+  "generated_at": "2026-12-17T03:20:02Z",
+  "census_tool": "firsthand frontmatter census by the nsfw-skills-registry lane (hatch custom-skills tree of record)",
+  "seed": "membership of record from NTRanch/registry main 7b6877d (60 members), refreshed firsthand 2026-12-16; frontmatter-labelled joins added; prior-act content-classified members retained by name",
+  "amended": "2026-12-16 — nsfw-skills-registry lane refresh: 4 frontmatter-labelled joins (local-audio-mechanisms, local-demucs-oracle, local-gametoml-cure, local-matte-harness); changed members refreshed with prior versions carried into history[]"
+ },
+ "skills": [
+  {
+   "name": "local-demucs-oracle",
+   "dir_name": "local-demucs-oracle",
+   "content_label": "nsfw",
+   "description": "Run Demucs (adefossez/demucs, MIT) as an oracle in its isolated primo seat for music source separation: four-stem separation (drums / bass / other / vocals) of estate and extracted game audio under a fixed deterministic harness, with the pretrained weights gated by model_gate before any load. Use for vocal isolation ahead of viseme / lip-sync source prep, BGM/vocal splits for trailer stem work, accompaniment extraction, and per-stem census of extracted corpus audio. Trigger keywords: demucs, source separation, stem separation, vocal isolation, two-stems, htdemucs, separate this track, stem census.",
+   "entry": "/registry/skills/v1/local-demucs-oracle.json"
+  },
+  {
+   "name": "local-gametoml-cure",
+   "dir_name": "local-gametoml-cure",
+   "content_label": "nsfw",
+   "description": "Cure a re-home game.toml whose checker reports a stale removal path ([REMOVAL-PATH-GONE]) after the path it names was removed by an attributed act: reproduce the finding firsthand, close the attribution from sealed records, confirm the vanished path's bytes are capture-accounted before touching the declaration, back the file up inside the home's scratch/ (never a top-level backup — the checker's coverage rule fails those), append the disposition to the provenance of the part that declared the vacated path, drop the path from [removal].paths, diff-verify exactly the intended lines changed, and re-run the checker to CLEAN. Use when check_game_home.py --full reports [REMOVAL-PATH-GONE] or a removal lane stops on a missing removal-path. Never use it to paper over an unattributed disappearance — that is a vanish-trend incident, not a cure candidate. Trigger keywords: game.toml cure, REMOVAL-PATH-GONE, stale removal path, re-home checker, check_game_home, removal set reconciliation.",
+   "entry": "/registry/skills/v1/local-gametoml-cure.json"
+  },
+  {
+   "name": "local-torogao-cli",
+   "dir_name": "local-torogao-cli",
+   "content_label": "nsfw",
+   "description": "Drive Torogao through its CLI, MCP and A2A surface: the torogao binary (crates/torogao-cli, server.json registry listing io.github.NTRanch/torogao), the decide-apply-op-log manifest verbs (49 rig verbs, 27 game verbs), torogao-format and torogao-canon-gap work, torogao-edit-broker, render3d rung gates, the mobile Slint/GPUI bake-off, and release version sync. Use when calling torogao as a tool/server, scripting it, checking its tool census, migrating formats, running render3d gates, or cutting a Torogao release. Distinct from local-torogao-editor (the GUI app) and local-animate-a-character (animation construction). Trigger keywords: torogao cli, torogao mcp, server.json, torogao-cli, edit-broker, canon-gap, render3d rung, mobile bake-off, torogao release sync.",
+   "entry": "/registry/skills/v1/local-torogao-cli.json"
+  }
+ ]
+}

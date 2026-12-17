@@ -16,7 +16,8 @@
 //!   | catalogue | catalogue-queue <entry> <kind> <evidence>
 //!   [--summary TEXT] [--proposed-ref SHA]
 //!   [--proposed-path PATH] | catalogue-enrol <queue-id>
-//!   <new-ref> --gate <gate>=<evidence>...`:
+//!   <new-ref> --gate <gate>=<evidence>... | registry-verify
+//!   <root> [--format F] [--skill-files DIR]`:
 //!   the CLI, printing the same JSON the tools return.
 //! - `bespoke tui`: the ratatui roll-call.
 //!
@@ -38,6 +39,7 @@ use bespoke::Config;
 use bespoke::events;
 use bespoke::guard;
 use bespoke::ops;
+use bespoke::regverify;
 use bespoke::server;
 use bespoke::skillserve;
 use bespoke::trim;
@@ -132,7 +134,8 @@ fn usage_fail(message: &str) -> ExitCode {
          skill-trim <skill> [--stage S] [--caps F] [--candidate D] [--freeze-dir D] | \
          tree-trim <path> [--stage S] ... | catalogue | catalogue-queue <entry> <kind> \
          <evidence> [--summary TEXT] [--proposed-ref SHA] [--proposed-path PATH] | \
-         catalogue-enrol <queue-id> <new-ref> --gate <gate>=<evidence>...]"
+         catalogue-enrol <queue-id> <new-ref> --gate <gate>=<evidence>... | \
+         registry-verify <root> [--format F] [--skill-files DIR]]"
     );
     ExitCode::from(2)
 }
@@ -163,6 +166,39 @@ fn trim_args(
         i += 1;
     }
     Ok(args)
+}
+
+/// `registry-verify`: the verdict goes to stdout either way,
+/// and a failing set exits 1 so a script can gate on it.
+fn registry_verify(args: &[String]) -> ExitCode {
+    let Some(root) = args.first().filter(|a| !a.starts_with("--")) else {
+        return usage_fail("registry-verify needs a registry root");
+    };
+    let (mut format, mut skill_files) = (None, None);
+    for flag in args[1..].chunks(2) {
+        let [name, value] = flag else {
+            return usage_fail(&format!("{} needs a value", flag[0]));
+        };
+        match name.as_str() {
+            "--format" => format = Some(value.as_str()),
+            "--skill-files" => skill_files = Some(std::path::Path::new(value)),
+            other => return usage_fail(&format!("unknown registry-verify flag: {other}")),
+        }
+    }
+    match regverify::registry_verify(std::path::Path::new(root), format, skill_files) {
+        Ok(verdict) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&verdict).unwrap_or_default()
+            );
+            if verdict["verdict"] == "pass" {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(failure) => usage_fail(&failure.message),
+    }
 }
 
 fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
@@ -354,6 +390,7 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
             },
             None => return usage_fail("tree-trim needs a path"),
         },
+        "registry-verify" => return registry_verify(args),
         "catalogue" => ops::catalogue_status(&cfg),
         "catalogue-queue" => {
             let (Some(entry), Some(kind), Some(evidence)) =

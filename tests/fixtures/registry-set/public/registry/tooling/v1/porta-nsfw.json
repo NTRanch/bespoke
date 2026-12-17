@@ -1,0 +1,25 @@
+{
+ "format": "ntranch-tooling-index/1",
+ "entry": {
+  "slug": "porta-nsfw",
+  "kind": "gateway",
+  "name": "ai.ntranch/porta-nsfw",
+  "binary": "~/.local/share/porta-nsfw/bin/porta",
+  "companion_binaries": [
+   "~/.local/share/porta-nsfw/bin/tunnel-client"
+  ],
+  "config_dir": null,
+  "config_file": "~/.local/share/porta-nsfw/porta-nsfw.toml",
+  "data_home": "~/.local/share/porta-nsfw",
+  "env_vars": [],
+  "transport": "Streamable HTTP 127.0.0.1:8980/mcp, OAuth 2.1 (authorization-code + PKCE)",
+  "live": {
+   "bespoke_verify": "NOT A BESPOKE ROSTER MEMBER — bespoke verify returns BSP-NO-SUCH-MEMBER (finding F-T3)",
+   "tools_census_of_record": "170 read tools fronted over 10 backend members (gateway config + deployment probe of record)"
+  },
+  "tasks": {
+   "task_augmented": false,
+   "evidence": "gateway implements no MCP tools of its own"
+  }
+ }
+}

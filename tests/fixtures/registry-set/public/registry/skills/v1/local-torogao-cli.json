@@ -1,0 +1,21 @@
+{
+ "name": "local-torogao-cli",
+ "dir_name": "local-torogao-cli",
+ "home": "custom-skills",
+ "description": "Drive Torogao through its CLI, MCP and A2A surface: the torogao binary (crates/torogao-cli, server.json registry listing io.github.NTRanch/torogao), the decide-apply-op-log manifest verbs (49 rig verbs, 27 game verbs), torogao-format and torogao-canon-gap work, torogao-edit-broker, render3d rung gates, the mobile Slint/GPUI bake-off, and release version sync. Use when calling torogao as a tool/server, scripting it, checking its tool census, migrating formats, running render3d gates, or cutting a Torogao release. Distinct from local-torogao-editor (the GUI app) and local-animate-a-character (animation construction). Trigger keywords: torogao cli, torogao mcp, server.json, torogao-cli, edit-broker, canon-gap, render3d rung, mobile bake-off, torogao release sync.",
+ "version": "903595f583d6",
+ "content_sha256": "903595f583d6c9640ad05c72abde3fb3376e4f7904e30d57a712fe9e59c7d79c",
+ "content_bytes": 6860,
+ "content_label": "nsfw",
+ "provenance": "custom-skills tree (hatch), mirrored to primo by the 2026-12-14 agent content sync",
+ "verification": {
+  "status": "well-formed",
+  "issues": []
+ },
+ "history": [
+  {
+   "version": "3b66486b4fb9",
+   "snapshot_date": "2026-12-14T20:49:23Z"
+  }
+ ]
+}

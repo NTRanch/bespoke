@@ -1,0 +1,29 @@
+{
+ "format": "ntranch-mcp-registry-index/0.1",
+ "divergence": "Full index in one document; no cursor/limit pagination.",
+ "snapshot": {
+  "census_tool": "bespoke (roster of record) + era probes",
+  "generated_at": "2026-12-14T20:11:32Z",
+  "seed": "initial seed, 2026-12-14 — the porta-nsfw live census set plus mesmer (bespoke roster), adjudicated firsthand"
+ },
+ "servers": [
+  {
+   "name": "io.github.NTRanch/ache",
+   "title": "Ache",
+   "description": "ache: a unified haptics MCP server: Lovense + Buttplug.io behind one surface, gated by decide()",
+   "version": "1.6.1",
+   "server_json": "/registry/v0.1/servers/ache/server.json",
+   "entry": "/registry/v0.1/servers/ache/entry.json",
+   "versions": "/registry/v0.1/servers/ache/versions"
+  },
+  {
+   "name": "io.github.NTRanch/bespoke",
+   "title": "Bespoke",
+   "description": "Bespoke — the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt members, verifies agent cards against live tools/list, regenerates cards from the live surface, censuses the NSFW-side skill corpus, and carries the nanolize trim surface (skill_trim / tree_trim).",
+   "version": "0.4.0",
+   "server_json": "/registry/v0.1/servers/bespoke/server.json",
+   "entry": "/registry/v0.1/servers/bespoke/entry.json",
+   "versions": "/registry/v0.1/servers/bespoke/versions"
+  }
+ ]
+}

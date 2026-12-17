@@ -1,0 +1,100 @@
+{
+ "format": "ntranch-registry-snapshot/1",
+ "snapshot": {
+  "census_tool": "bespoke (roster of record) + era probes",
+  "generated_at": "2026-12-14T20:11:32Z",
+  "seed": "initial seed, 2026-12-14 — the porta-nsfw live census set plus mesmer (bespoke roster), adjudicated firsthand"
+ },
+ "entries": [
+  {
+   "name": "io.github.NTRanch/ache",
+   "slug": "ache",
+   "title": "Ache",
+   "description": "ache: a unified haptics MCP server: Lovense + Buttplug.io behind one surface, gated by decide()",
+   "server_json_raw": "{\n  \"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\",\n  \"_meta\": {\n    \"io.modelcontextprotocol.registry/publisher-provided\": {\n      \"io.github.NTRanch/ache/generated-from\": {\n        \"date\": \"2026-12-12\",\n        \"generator\": \"bespoke 0.4.0\",\n        \"sourceCommit\": \"8a461a8\"\n      }\n    }\n  },\n  \"description\": \"ache: a unified haptics MCP server: Lovense + Buttplug.io behind one surface, gated by decide()\",\n  \"name\": \"io.github.NTRanch/ache\",\n  \"packages\": [\n    {\n      \"identifier\": \"ache\",\n      \"registryType\": \"cargo\",\n      \"transport\": {\n        \"type\": \"stdio\"\n      },\n      \"version\": \"1.6.1\"\n    }\n  ],\n  \"repository\": {\n    \"source\": \"github\",\n    \"url\": \"https://github.com/NTRanch/ache\"\n  },\n  \"title\": \"Ache\",\n  \"version\": \"1.6.1\",\n  \"websiteUrl\": \"https://github.com/NTRanch/ache\"\n}\n",
+   "server_json_sha256": "1b8db8921c3e66c28dc9cf15fceff668249f51fee31d342d0d6a4b5bb9826199",
+   "verification": {
+    "tool_count": 16,
+    "tool_count_basis": "live era probe 2026-12-14 (porta-nsfw Phase 1 census, artefacts primo ~/.local/share/pax/porta-sister-census-20261214/)",
+    "card_paired": true,
+    "card_state": "paired — card tool set == live tool set (16)",
+    "checked_at": "2026-12-14T20:11:32Z",
+    "checks": [
+     {
+      "name": "identity (member repo server.json)",
+      "result": "pass",
+      "basis": "server.json declares io.github.NTRanch/ache 1.6.1; raw sha256 recorded"
+     },
+     {
+      "name": "live tool census",
+      "result": "pass",
+      "basis": "16 tools; live era probe 2026-12-14 (porta-nsfw Phase 1 census, artefacts primo ~/.local/share/pax/porta-sister-census-20261214/)"
+     },
+     {
+      "name": "agent card pairing",
+      "result": "pass",
+      "basis": "paired — card tool set == live tool set (16); card registryName io.github.NTRanch/ache"
+     },
+     {
+      "name": "install evidence",
+      "result": "pass",
+      "basis": "card invocation command /opt/ache/bin/ache"
+     }
+    ]
+   },
+   "currency": {
+    "published": "1.6.1",
+    "latest_released": null,
+    "installed": "1.6.1",
+    "status": "server.json of record; live-probed version 1.6.1"
+   },
+   "install_state": "installed",
+   "history": []
+  },
+  {
+   "name": "io.github.NTRanch/bespoke",
+   "slug": "bespoke",
+   "title": "Bespoke",
+   "description": "Bespoke — the NTRanch fleet skill/agent-card manager: censuses the NTRanch-side /opt members, verifies agent cards against live tools/list, regenerates cards from the live surface, censuses the NSFW-side skill corpus, and carries the nanolize trim surface (skill_trim / tree_trim).",
+   "server_json_raw": "{\n  \"_meta\": {\n    \"io.modelcontextprotocol.registry/publisher-provided\": {\n      \"io.github.NTRanch/bespoke/generated-from\": {\n        \"date\": \"2026-12-11\",\n        \"generator\": \"bespoke 0.4.0\",\n        \"sourceCommit\": \"813eeee\"\n      }\n    }\n  },\n  \"name\": \"io.github.NTRanch/bespoke\",\n  \"version\": \"0.4.0\"\n}\n",
+   "server_json_sha256": "adb9ef9c74fa2d99c1c3ce1eb21d0e9eaf2809738de61b5165f279ee528517f7",
+   "verification": {
+    "tool_count": 11,
+    "tool_count_basis": "live era probe 2026-12-14 (porta-nsfw Phase 1 census, artefacts primo ~/.local/share/pax/porta-sister-census-20261214/)",
+    "card_paired": true,
+    "card_state": "paired — card tool set == live tool set (11)",
+    "checked_at": "2026-12-14T20:11:32Z",
+    "checks": [
+     {
+      "name": "identity (member repo server.json)",
+      "result": "pass",
+      "basis": "server.json declares io.github.NTRanch/bespoke 0.4.0; raw sha256 recorded"
+     },
+     {
+      "name": "live tool census",
+      "result": "pass",
+      "basis": "11 tools; live era probe 2026-12-14 (porta-nsfw Phase 1 census, artefacts primo ~/.local/share/pax/porta-sister-census-20261214/)"
+     },
+     {
+      "name": "agent card pairing",
+      "result": "pass",
+      "basis": "paired — card tool set == live tool set (11); card registryName io.github.NTRanch/bespoke"
+     },
+     {
+      "name": "install evidence",
+      "result": "pass",
+      "basis": "card invocation command /opt/bespoke/bin/bespoke"
+     }
+    ]
+   },
+   "currency": {
+    "published": "0.4.0",
+    "latest_released": null,
+    "installed": "0.4.0",
+    "status": "server.json of record; live-probed version 0.4.0"
+   },
+   "install_state": "installed",
+   "history": []
+  }
+ ]
+}

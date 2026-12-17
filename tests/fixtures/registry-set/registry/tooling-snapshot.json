@@ -1,0 +1,127 @@
+{
+ "format": "ntranch-tooling-index/1",
+ "snapshot": {
+  "generated_at": "2026-12-17T03:20:45Z",
+  "generator": "nsfw-skills-registry-20261216 lane, scripts/build_tooling_index.py",
+  "census_basis": "firsthand primo verification 2026-12-16 (ls/stat of /opt trees, ~/.config, ~/.local/share; bespoke verify per member; bespoke census)",
+  "registry": "ntranch-skill-index/1 (NTRanch/registry) — tooling layer beside the skills layer, same separation law: never merged with the qompassai registry",
+  "member_count": 12
+ },
+ "facets": {
+  "lsp": {
+   "finding": "No NSFW-dedicated LSP exists. Diver's LSP config dir on primo carries no NSFW-server configs (verified 2026-12-16); the lane uses the fleet's shared LSP/theodolite surface. Recorded as a gap, not filled by invention."
+  },
+  "extensions": [
+   {
+    "id": "mcp-tasks (SEP-2663)",
+    "state": "landed in ardor + torogao 2026-12-15; bespoke carries the task-contract/task-run verb surface"
+   },
+   {
+    "id": "mcp-app UI (SEP-1865)",
+    "state": "of record in the fleet (bespoke 0.2.0 MCP Apps census dashboard); no NSFW-lane app surface claimed by this census"
+   },
+   {
+    "id": "agent-card pairing (_meta, io.github.NTRanch/* namespace)",
+    "state": "all 12 members carry paired agent cards in the server registry snapshot"
+   }
+  ],
+  "skills_over_mcp": "bespoke is the lane's skills-over-MCP surface (see bespoke entry). The SFW twin is gunsmith; the two never cross-post (Bloch lane law)."
+ },
+ "findings": [
+  {
+   "id": "F-T1",
+   "text": "porta-nsfw has NO /opt tree (fleet pattern exception): its binaries live in its data home ~/.local/share/porta-nsfw/bin/. Live path governs this entry."
+  },
+  {
+   "id": "F-T2",
+   "text": "itchpack live server name is 'itchpack-mcp' vs card name 'itchpack' (bespoke verify DISAGREE, 2026-12-16)."
+  },
+  {
+   "id": "F-T3",
+   "text": "porta-nsfw is not a bespoke roster member (BSP-NO-SUCH-MEMBER): bespoke's validation route does not cover the gateway; interim evidence is the deployment record's live probe + the registry entry's verification block."
+  },
+  {
+   "id": "F-T4",
+   "text": "Data homes verified ABSENT for ache, duenna, itchpack, and plain torogao (2026-12-16). Entries carry data_home: null with the note, never an invented path."
+  },
+  {
+   "id": "F-T5",
+   "text": "bespoke census 2026-12-16: 12 server members, cards 4 present / 8 stale-suspect (card older than newest binary) — the currency discipline the skills snapshot refresh answers on the skills side."
+  },
+  {
+   "id": "F-T6",
+   "text": "A fresh plain-initialize stdio probe from this lane answered nothing on any member: the fleet's era dialect is discover-first (MCP 2026-07-28), so live state here rests on bespoke verify (the estate's own probe machinery), not on a hand-rolled probe."
+  }
+ ],
+ "entries": [
+  {
+   "slug": "ache",
+   "kind": "mcp-server",
+   "name": "ai.ntranch/ache",
+   "binary": "/opt/ache/bin/ache",
+   "companion_binaries": [
+    "/opt/ache/bin/ache-gui"
+   ],
+   "config_dir": "~/.config/ache",
+   "data_home": null,
+   "data_home_note": "verified absent 2026-12-16 — ache keeps no ~/.local/share home",
+   "env_vars": [],
+   "transport": "stdio",
+   "live": {
+    "bespoke_verify": "match (name, version 1.6.1)",
+    "tools_census_of_record": 16
+   },
+   "tasks": {
+    "task_augmented": false,
+    "evidence": "no tasks wiring of record"
+   }
+  },
+  {
+   "slug": "bespoke",
+   "kind": "mcp-server",
+   "name": "ai.ntranch/bespoke",
+   "binary": "/opt/bespoke/bin/bespoke",
+   "companion_binaries": [],
+   "config_dir": "~/.config/bespoke",
+   "data_home": "~/.local/share/bespoke",
+   "env_vars": [],
+   "transport": "stdio + CLI verbs",
+   "live": {
+    "bespoke_verify": "match (name, version 0.9.0)",
+    "tools_census_of_record": "11 (2026-12-14 card); CLI verb surface verified firsthand 2026-12-16"
+   },
+   "tasks": {
+    "task_augmented": "surface owner",
+    "evidence": "bespoke CLI carries task-contract <contract.json> and task-run <task-id> verbs (usage line, verified 2026-12-16)"
+   },
+   "skills_over_mcp": {
+    "surface": "skills-list [--cursor] / skills-get <uri>, paginated, skill:// URIs, sha256 resource digests",
+    "live": "skills-list answered firsthand 2026-12-16 (cursor bsk1:50)",
+    "root": "primo ~/.local/share/skills",
+    "freshness": "bespoke census/drift vs registry snapshot supersession; the registry indexes only content_label nsfw/nsfw-pure members (Bloch lane law)"
+   }
+  },
+  {
+   "slug": "porta-nsfw",
+   "kind": "gateway",
+   "name": "ai.ntranch/porta-nsfw",
+   "binary": "~/.local/share/porta-nsfw/bin/porta",
+   "companion_binaries": [
+    "~/.local/share/porta-nsfw/bin/tunnel-client"
+   ],
+   "config_dir": null,
+   "config_file": "~/.local/share/porta-nsfw/porta-nsfw.toml",
+   "data_home": "~/.local/share/porta-nsfw",
+   "env_vars": [],
+   "transport": "Streamable HTTP 127.0.0.1:8980/mcp, OAuth 2.1 (authorization-code + PKCE)",
+   "live": {
+    "bespoke_verify": "NOT A BESPOKE ROSTER MEMBER — bespoke verify returns BSP-NO-SUCH-MEMBER (finding F-T3)",
+    "tools_census_of_record": "170 read tools fronted over 10 backend members (gateway config + deployment probe of record)"
+   },
+   "tasks": {
+    "task_augmented": false,
+    "evidence": "gateway implements no MCP tools of its own"
+   }
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "name": "local-gametoml-cure",
+ "dir_name": "local-gametoml-cure",
+ "home": "custom-skills",
+ "description": "Cure a re-home game.toml whose checker reports a stale removal path ([REMOVAL-PATH-GONE]) after the path it names was removed by an attributed act: reproduce the finding firsthand, close the attribution from sealed records, confirm the vanished path's bytes are capture-accounted before touching the declaration, back the file up inside the home's scratch/ (never a top-level backup — the checker's coverage rule fails those), append the disposition to the provenance of the part that declared the vacated path, drop the path from [removal].paths, diff-verify exactly the intended lines changed, and re-run the checker to CLEAN. Use when check_game_home.py --full reports [REMOVAL-PATH-GONE] or a removal lane stops on a missing removal-path. Never use it to paper over an unattributed disappearance — that is a vanish-trend incident, not a cure candidate. Trigger keywords: game.toml cure, REMOVAL-PATH-GONE, stale removal path, re-home checker, check_game_home, removal set reconciliation.",
+ "version": "8cb4328607cb",
+ "content_sha256": "8cb4328607cba6da0c30637d4f024174a744abae0bde6674ab6f79a022a77c70",
+ "content_bytes": 6189,
+ "content_label": "nsfw",
+ "provenance": "custom-skills tree (hatch); joined 2026-12-16 by the nsfw-skills-registry lane — frontmatter content_label of record",
+ "verification": {
+  "status": "well-formed",
+  "issues": []
+ },
+ "history": []
+}
