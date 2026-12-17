@@ -28,6 +28,9 @@ impl Client {
     fn spawn(home: &Path) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_bespoke"))
             .env("HOME", home)
+            // HOME alone is not enough: an exported XDG_CONFIG_HOME
+            // would still lead to the operator's live config.
+            .env("XDG_CONFIG_HOME", home.join(".config"))
             .arg("serve")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

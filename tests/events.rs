@@ -110,6 +110,8 @@ impl Channel {
     fn spawn(fx: &Fixture) -> Channel {
         let bin = env!("CARGO_BIN_EXE_bespoke");
         let mut child = Command::new(bin)
+            // Never the operator's live config file.
+            .env("XDG_CONFIG_HOME", fx.root.join("xdg-config"))
             .arg("--opt-root")
             .arg(fx.root.join("opt"))
             .arg("--roster")

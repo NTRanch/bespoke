@@ -1045,7 +1045,17 @@ mod tests {
 
     #[test]
     fn poll_params_refuse_bad_shapes() {
-        let cfg = Config::from_env();
+        // A literal, never the operator's live config.
+        let cfg = Config {
+            opt_root: "/nonexistent".into(),
+            roster_path: "/nonexistent".into(),
+            mirror_root: "/nonexistent".into(),
+            catalogue_root: "/nonexistent".into(),
+            skills_roots: Vec::new(),
+            trim_roots: Vec::new(),
+            state_dir: "/nonexistent".into(),
+            home: "/nonexistent".into(),
+        };
         // Unknown event type: NotFound with the kind discriminator.
         let err = poll(&cfg, &json!({"name": "nope"})).unwrap_err();
         assert_eq!(err.code, NOT_FOUND);

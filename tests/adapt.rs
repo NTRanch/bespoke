@@ -446,8 +446,12 @@ fn skill_census_carries_adapt_verdicts_in_scope() {
 #[test]
 fn built_binary_serves_sixteen_tools_with_adapt_verify() {
     let out = bespoke::client::fetch_stdio(
-        env!("CARGO_BIN_EXE_bespoke"),
-        &[],
+        "env",
+        &[
+            // Never the operator's live config file.
+            concat!("XDG_CONFIG_HOME=", env!("CARGO_TARGET_TMPDIR")).to_string(),
+            env!("CARGO_BIN_EXE_bespoke").to_string(),
+        ],
         std::time::Duration::from_secs(20),
     )
     .expect("the built binary answers a session");
