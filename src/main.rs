@@ -211,7 +211,327 @@ fn registry_verify(args: &[String]) -> ExitCode {
     }
 }
 
+/// Today's date (YYYY-MM-DD) from the system clock, or the
+/// `BESPOKE_TODAY` override a fixture run pins.
+fn today() -> String {
+    if let Ok(pinned) = std::env::var("BESPOKE_TODAY")
+        && !pinned.is_empty()
+    {
+        return pinned;
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    // Civil-from-days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn store_path(cfg: &Config) -> std::path::PathBuf {
+    std::env::var("BESPOKE_SKILL_STORE")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| cfg.state_dir.join("skill-records.json"))
+}
+
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+/// The skill-record workflow verbs (DESIGN §§3–6, §8):
+/// skill-ingest / skill-reconcile / skill-eval / skill-validate
+/// / skill-benchmark / skill-transition / skill-export /
+/// skill-bundles / skill-sign / skill-verify-signature /
+/// skill-show / skill-list / plugin-scaffold / plugin-card.
+/// Each loads the store, acts, and saves it back.
+fn skillstore_cli(cfg: &Config, cmd: &str, args: &[String]) -> ExitCode {
+    use bespoke::skillstore;
+    let path = store_path(cfg);
+    let mut store = match skillstore::load_store(&path) {
+        Ok(store) => store,
+        Err(e) => return usage_fail(&e),
+    };
+    let today = today();
+    let finish =
+        |store: &serde_json::Value, result: Result<serde_json::Value, String>| -> ExitCode {
+            match result {
+                Ok(value) => {
+                    if let Err(e) = skillstore::save_store(&path, store) {
+                        return usage_fail(&e);
+                    }
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&value).unwrap_or_default()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => usage_fail(&e),
+            }
+        };
+    match cmd {
+        "skill-ingest" => {
+            let Some(target) = args.first() else {
+                return usage_fail("skill-ingest needs a skill tree or source root");
+            };
+            let source = flag_value(args, "--source").unwrap_or_else(|| "hatch".to_string());
+            let target_path = std::path::Path::new(target);
+            let result = if target_path.join("SKILL.md").is_file() {
+                skillstore::ingest_skill(&mut store, target_path, &source, "skill-ingest", &today)
+            } else {
+                Ok(skillstore::ingest_root(
+                    &mut store,
+                    target_path,
+                    &source,
+                    "skill-ingest",
+                    &today,
+                ))
+            };
+            finish(&store, result)
+        }
+        "skill-reconcile" => {
+            let mut sources: Vec<(String, std::path::PathBuf)> = Vec::new();
+            let mut i = 0;
+            while i < args.len() {
+                if args[i] == "--source" {
+                    let Some(v) = args.get(i + 1) else {
+                        return usage_fail("--source needs name=path");
+                    };
+                    let Some((name, root)) = v.split_once('=') else {
+                        return usage_fail("--source needs name=path");
+                    };
+                    sources.push((name.to_string(), std::path::PathBuf::from(root)));
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if sources.is_empty() {
+                return usage_fail("skill-reconcile needs at least one --source name=path");
+            }
+            let report = skillstore::reconcile(&mut store, &sources, &today);
+            if let Some(report_path) = flag_value(args, "--report") {
+                let text = serde_json::to_string_pretty(&report).unwrap_or_default();
+                if let Err(e) = std::fs::write(&report_path, text) {
+                    return usage_fail(&format!("reconcile report write: {e}"));
+                }
+            }
+            finish(&store, Ok(report))
+        }
+        "skill-eval" => {
+            let Some(name) = args.first() else {
+                return usage_fail("skill-eval needs a skill name");
+            };
+            let result = skillstore::eval_skill(&mut store, name, &today);
+            finish(&store, result)
+        }
+        "skill-validate" => {
+            let Some(name) = args.first() else {
+                return usage_fail("skill-validate needs a skill name");
+            };
+            let report = flag_value(args, "--skillspector").and_then(|file| {
+                std::fs::read_to_string(&file)
+                    .ok()
+                    .and_then(|text| serde_json::from_str(&text).ok())
+            });
+            let result =
+                skillstore::validate_skill(&mut store, name, &today, report.as_ref(), &today);
+            finish(&store, result)
+        }
+        "skill-benchmark" => {
+            if args.first().map(String::as_str) != Some("record") {
+                return usage_fail("skill-benchmark needs the `record` sub-verb");
+            }
+            let Some(file) = args.get(1) else {
+                return usage_fail("skill-benchmark record needs a report file");
+            };
+            let report: Result<serde_json::Value, String> = std::fs::read_to_string(file)
+                .map_err(|e| format!("benchmark report read: {e}"))
+                .and_then(|text| {
+                    serde_json::from_str(&text).map_err(|e| format!("benchmark report parse: {e}"))
+                });
+            let result = report.and_then(|report| {
+                let name = report["skill_name"].as_str().unwrap_or("").to_string();
+                if name.is_empty() {
+                    return Err(
+                        "benchmark-report-refused: report carries no skill_name".to_string()
+                    );
+                }
+                skillstore::record_benchmark(&mut store, &name, &report, &today)
+            });
+            finish(&store, result)
+        }
+        "skill-transition" => {
+            let (Some(name), Some(to)) = (args.first(), args.get(1)) else {
+                return usage_fail("skill-transition needs a name and a target state");
+            };
+            let reason = flag_value(args, "--reason").unwrap_or_default();
+            let actor = flag_value(args, "--actor").unwrap_or_else(|| "operator".to_string());
+            let result = skillstore::transition(&mut store, name, to, &actor, &reason, &today);
+            finish(&store, result)
+        }
+        "skill-export" => {
+            let out = flag_value(args, "--out")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| cfg.state_dir.join("export"));
+            let result = skillstore::export_store(&mut store, &out, &today);
+            finish(&store, result)
+        }
+        "skill-bundles" => {
+            let out = flag_value(args, "--out")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| cfg.state_dir.join("bundles"));
+            let result = skillstore::export_access_bundles(&store, &out);
+            finish(&store, result)
+        }
+        "skill-sign" => {
+            let Some(name) = args.first() else {
+                return usage_fail("skill-sign needs a skill name");
+            };
+            let need = |flag: &str| -> Result<String, String> {
+                flag_value(args, flag).ok_or_else(|| format!("skill-sign needs {flag}"))
+            };
+            let result = (|| -> Result<serde_json::Value, String> {
+                let out = flag_value(args, "--out")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| cfg.state_dir.join("published"));
+                skillstore::sign_record(
+                    &mut store,
+                    name,
+                    std::path::Path::new(&need("--model-signing")?),
+                    std::path::Path::new(&need("--key")?),
+                    std::path::Path::new(&need("--cert")?),
+                    std::path::Path::new(&need("--chain")?),
+                    &need("--root-fingerprint")?,
+                    &[],
+                    &out,
+                    &today,
+                )
+            })();
+            finish(&store, result)
+        }
+        "skill-verify-signature" => {
+            let Some(name) = args.first() else {
+                return usage_fail("skill-verify-signature needs a skill name");
+            };
+            let result = (|| -> Result<serde_json::Value, String> {
+                let binary = flag_value(args, "--model-signing")
+                    .ok_or_else(|| "skill-verify-signature needs --model-signing".to_string())?;
+                let chain = flag_value(args, "--chain")
+                    .ok_or_else(|| "skill-verify-signature needs --chain".to_string())?;
+                let record = &store["records"][name];
+                let dir = record["signature"]["signed_snapshot"]
+                    .as_str()
+                    .ok_or_else(|| format!("verify-refused: {name} has no signed snapshot"))?
+                    .to_string();
+                let dir_path = std::path::PathBuf::from(&dir);
+                let out = skillstore::verify_signature(
+                    std::path::Path::new(&binary),
+                    &dir_path,
+                    &dir_path.join("skill.oms.sig"),
+                    std::path::Path::new(&chain),
+                )?;
+                Ok(serde_json::json!({"verified": true, "output": out}))
+            })();
+            // Restamp verified_date ONLY from a verify run's
+            // result (DESIGN §6).
+            if result.is_ok()
+                && let Some(record) = store["records"]
+                    .as_object_mut()
+                    .and_then(|o| o.get_mut(name))
+            {
+                record["signature"]["verified_date"] = serde_json::json!(today);
+            }
+            finish(&store, result)
+        }
+        "skill-show" => {
+            let Some(name) = args.first() else {
+                return usage_fail("skill-show needs a skill name");
+            };
+            let value = store["records"].get(name).cloned();
+            match value {
+                Some(record) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&record).unwrap_or_default()
+                    );
+                    ExitCode::SUCCESS
+                }
+                None => usage_fail(&format!("no-such-record: {name}")),
+            }
+        }
+        "skill-list" => {
+            let names: Vec<String> = store["records"]
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"count": names.len(), "names": names})
+                )
+                .unwrap_or_default()
+            );
+            ExitCode::SUCCESS
+        }
+        "plugin-scaffold" => {
+            let Some(name) = args.first() else {
+                return usage_fail("plugin-scaffold needs a plugin name");
+            };
+            let target = flag_value(args, "--target").unwrap_or_else(|| "claude-code".to_string());
+            let out = flag_value(args, "--out")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| cfg.state_dir.join("plugins"));
+            let label = flag_value(args, "--label").unwrap_or_else(|| "nsfw".to_string());
+            let result = skillstore::scaffold_plugin(&out, name, &target).and_then(|report| {
+                let targets: Vec<String> = skillstore::PLUGIN_TARGETS
+                    .iter()
+                    .map(|t| t.to_string())
+                    .collect();
+                skillstore::register_plugin(&mut store, name, &label, &targets, &today)?;
+                Ok(report)
+            });
+            finish(&store, result)
+        }
+        "plugin-card" => {
+            let Some(name) = args.first() else {
+                return usage_fail("plugin-card needs a plugin name");
+            };
+            match store["records"].get(name) {
+                Some(record) => {
+                    let card = skillstore::build_plugin_card(record);
+                    let issues = skillstore::validate_plugin_card(&card);
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(
+                            &serde_json::json!({"card": card, "issues": issues})
+                        )
+                        .unwrap_or_default()
+                    );
+                    ExitCode::SUCCESS
+                }
+                None => usage_fail(&format!("no-such-record: {name}")),
+            }
+        }
+        other => usage_fail(&format!("unknown skillstore verb: {other}")),
+    }
+}
+
 fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
+    if cmd.starts_with("skill-") || cmd.starts_with("plugin-") {
+        return skillstore_cli(&cfg, cmd, args);
+    }
     let result = match cmd {
         "census" => ops::fleet_census(&cfg),
         "verify" => match args.first() {
@@ -278,16 +598,14 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
                     };
                     match args[j].as_str() {
                         "--receipt" => match std::fs::read_to_string(v) {
-                            Ok(text) => {
-                                match serde_json::from_str::<serde_json::Value>(&text) {
-                                    Ok(receipt) => payload["submit"] = receipt,
-                                    Err(e) => {
-                                        return usage_fail(&format!(
-                                            "artifact-gates: {v} is not valid JSON: {e}"
-                                        ));
-                                    }
+                            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                                Ok(receipt) => payload["submit"] = receipt,
+                                Err(e) => {
+                                    return usage_fail(&format!(
+                                        "artifact-gates: {v} is not valid JSON: {e}"
+                                    ));
                                 }
-                            }
+                            },
                             Err(e) => {
                                 return usage_fail(&format!(
                                     "artifact-gates: cannot read {v}: {e}"
@@ -295,9 +613,7 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
                             }
                         },
                         other => {
-                            return usage_fail(&format!(
-                                "unknown artifact-gates flag: {other}"
-                            ));
+                            return usage_fail(&format!("unknown artifact-gates flag: {other}"));
                         }
                     }
                     j += 2;
@@ -307,8 +623,7 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
             None => return usage_fail("artifact-gates needs an artefact id"),
         },
         "artifact-reconcile" => {
-            let roots: Vec<serde_json::Value> =
-                args.iter().map(|a| serde_json::json!(a)).collect();
+            let roots: Vec<serde_json::Value> = args.iter().map(|a| serde_json::json!(a)).collect();
             ops::artifact_reconcile(&cfg, &serde_json::json!({"roots": roots}))
         }
         "task-contract" => match args.first() {
