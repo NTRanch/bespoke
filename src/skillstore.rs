@@ -1064,12 +1064,18 @@ pub fn scaffold_plugin(out_dir: &Path, name: &str, target: &str) -> Result<Value
             )?;
         }
         "phlow" => {
-            // phlow's runtime disables executable plugins by
-            // construction; the twin-side form is its plugin
-            // template shape — scaffold + record + card only.
+            // phlow's plugin template of record
+            // (`plugins/example_tool.py` in the phlow repo): a
+            // Python module carrying TOOL_SPEC + run(). phlow's
+            // Rust runtime disables executable plugins by
+            // construction, so the twin-side act is scaffold +
+            // record + card only.
+            let module = name.replace('-', "_");
             write(
-                "plugin.toml",
-                format!("name = \"{name}\"\nversion = \"0.1.0\"\nkind = \"toolset-profile\"\n"),
+                &format!("{module}.py"),
+                format!(
+                    "\"\"\"\n{name} -- scaffolded by bespoke plugin-scaffold, in the form of phlow's plugin template of record (TOOL_SPEC + run()).\n\"\"\"\n\nTOOL_SPEC = {{\"name\": \"{module}\", \"description\": \"{name} -- scaffolded plugin tool.\", \"parameters\": {{\"type\": \"object\", \"properties\": {{}}, \"required\": []}}}}\n\n\ndef run() -> str:\n    return \"{name}: scaffolded, not yet implemented\"\n"
+                ),
             )?;
         }
         _ => unreachable!(),
