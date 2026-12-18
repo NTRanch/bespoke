@@ -462,8 +462,8 @@ pub fn eval_skill(store: &mut Value, name: &str, today: &str) -> Result<Value, S
     let record = record_mut(store, name)?;
     record["eval"] = json!({
         "dataset": if report["present"] == json!(true) { "present" } else { "absent" },
-        "cases": report["cases"],
-        "negatives": report["negatives"],
+        "cases": report["case_count"],
+        "negatives": report["negative_count"],
         "estate_minimum_met": report["estate_minimum_met"],
         "sufficiency_structure_met": report["sufficiency_structure_met"],
         "last_checked": today,

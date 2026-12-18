@@ -68,7 +68,7 @@ def main(argv):
     dataset_path = os.path.join(skill_dir, "evals", "evals.json")
     with open(dataset_path, encoding="utf-8") as handle:
         dataset = json.load(handle)
-    cases = dataset.get("cases", [])[:CASES_MAX]
+    cases = dataset.get("evals", dataset.get("cases", []))[:CASES_MAX]
     measured = [c for c in cases if c.get("checks")]
     unmeasured = [c.get("id") for c in cases if not c.get("checks")]
 
