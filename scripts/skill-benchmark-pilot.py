@@ -31,7 +31,7 @@ CHECK_TIMEOUT_S = 60
 
 
 def is_negative(case):
-    return case.get("expected_skill") is None or case.get("should_trigger") is False
+    return ("expected_skill" in case and case["expected_skill"] is None) or case.get("should_trigger") is False
 
 
 def run_checks(case, workdir, env_extra):
