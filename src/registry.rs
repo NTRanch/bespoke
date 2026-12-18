@@ -708,10 +708,13 @@ fn opt_str(args: &Value, key: &str) -> Option<String> {
 /// the flat producer_identity / producer_revision pair;
 /// a nested producer object {identity, revision} — the
 /// shape a task contract itself carries; or a producer
-/// string "identity@revision". Before the cure of
-/// record (bespoke-twin-cure-20261217) only the flat
-/// pair was read: a card filed in either other shape
-/// stored an empty producer and a toolchain digest of
+/// string "identity@revision" (split at the LAST '@',
+/// so an identity containing '@' keeps it — the same
+/// rule the gunsmith twin's cure adopted, kept in
+/// lockstep). Before the cure of record
+/// (bespoke-twin-cure-20261217) only the flat pair was
+/// read: a card filed in either other shape stored an
+/// empty producer and a toolchain digest of
 /// sha256("@"), and the run gate then failed the join
 /// as "wrong producer" against the very contract whose
 /// producer the caller had passed in the other shape.
@@ -735,7 +738,7 @@ fn producer_of(args: &Value) -> (String, String) {
                 .unwrap_or("")
                 .to_string(),
         ),
-        Some(Value::String(s)) => match s.split_once('@') {
+        Some(Value::String(s)) => match s.rsplit_once('@') {
             Some((identity, revision)) => (identity.to_string(), revision.to_string()),
             None => (s.clone(), String::new()),
         },
