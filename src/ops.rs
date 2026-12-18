@@ -504,6 +504,10 @@ pub fn skill_census(cfg: &Config) -> OpResult {
                 "trim_state": state.get("state").cloned().unwrap_or(json!("never-trimmed")),
                 "trim_verdict": state.get("verdict").cloned().unwrap_or(Value::Null),
                 "adapt": adapt_block,
+                "evals": tree
+                    .as_ref()
+                    .map(|t| crate::evals::check_evals(t, &s.name))
+                    .unwrap_or(Value::Null),
             })
         })
         .collect();
@@ -531,7 +535,17 @@ pub fn skill_verify(cfg: &Config, args: &Value) -> OpResult {
                 format!("no skill named {needle} in scope"),
             )
         })?;
-    Ok(skills::verify(cfg, facts))
+    let mut out = skills::verify(cfg, facts);
+    let dir = facts.path.parent().map(|p| p.to_path_buf());
+    out["evals"] = dir
+        .as_ref()
+        .map(|d| crate::evals::check_evals(d, &facts.name))
+        .unwrap_or(Value::Null);
+    let (card, card_truncated) =
+        crate::skillcard::build_card(facts, "bespoke-skill-verify", &crate::today(), None);
+    out["card"] = card;
+    out["card_files_truncated"] = json!(card_truncated);
+    Ok(out)
 }
 
 /// adapt_verify — one skill against the ADAPT-CHECK spec

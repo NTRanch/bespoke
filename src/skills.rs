@@ -52,7 +52,7 @@ pub fn split_frontmatter(text: &str) -> Option<(String, String)> {
 
 /// Read one top-level scalar from a frontmatter block, joining
 /// folded continuation lines (indented lines that follow).
-fn frontmatter_scalar(frontmatter: &str, key: &str) -> Option<String> {
+pub fn frontmatter_scalar(frontmatter: &str, key: &str) -> Option<String> {
     let mut lines = frontmatter.lines().peekable();
     while let Some(line) = lines.next() {
         if let Some(value) = line.strip_prefix(&format!("{key}:")) {
