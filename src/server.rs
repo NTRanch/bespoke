@@ -71,7 +71,9 @@ const INSTRUCTIONS: &str = "Bespoke — the NTRanch fleet skill/agent-card manag
     producer, output paths, gate IDs, resource bounds, review holds) \
     and stores it on a pass; task_run_check joins the finished \
     outputs to the stored contract — class, root, producer, bounds, \
-    no unregistered emitted child, and admission under the receipt \
+    no unregistered emitted child (a sibling that appeared after \
+    the contract was stored and is claimed by no card in either \
+    registry), and admission under the receipt \
     machinery — and derives accepted | partial | blocked. A task is \
     never accepted on a lifecycle 'done'. \
     drift_report lists every disagreement as one \
@@ -247,7 +249,7 @@ fn tool_definitions() -> Vec<Tool> {
         (
             "artifact_gate_status",
             "Artifact gate status",
-            "One artefact's required gates (from its class) with each gate's live receipt state: valid | missing | failed | stale | invalid — a receipt is valid only while the artefact bytes, the toolchain, and its sealed digest-bound evidence record all still match. With `submit` ({gate, gate_revision, result, manifest_digest, toolchain_digest, record_path, population?, examined?, target_nonempty?}), record a receipt first: the gate must be required by the class, and the evidence record must verify under record-seal/1 and name the artefact with the attested manifest digest, or the submission is refused and nothing is stored.",
+            "One artefact's required gates (from its class) with each gate's live receipt state: valid | missing | failed | stale | invalid — a receipt is valid only while the artefact bytes, the toolchain, and its sealed digest-bound evidence record all still match. With `submit`, record a receipt first: the submit value is ONE receipt object (not wrapped in a further \"submit\" key) with fields \"gate\" (string, one of the class's required gates), \"result\" (string, \"pass\" to count; any other value records a fail), \"manifest_digest\" (string, from the register response — for a record inside the artefact root, the record carries the response's \"binding_manifest_digest\"), \"toolchain_digest\" (string, the card's toolchain digest from the register response; a receipt under another toolchain does not count), \"record_path\" (string, a record-seal/1 record naming the artefact and carrying the digest), and for census-class gates \"examined\" (integer) / \"target_nonempty\" (boolean). Any other fields are stored and not read. A malformed submission is refused with the full envelope restated in the error, and nothing is stored.",
             (false, false, true, false),
             schema(
                 &[
@@ -283,7 +285,7 @@ fn tool_definitions() -> Vec<Tool> {
         (
             "task_run_check",
             "Task run check",
-            "Join the finished state to the stored contract for `task_id`, live from current bytes: declared inputs still registered at their contract digests; every declared output registered with the contract's class, root and producer, inside the contract's resource bounds, with no unregistered emitted child beside its root, and ADMITTED under the V1 receipt machinery (receipts re-validated against current bytes, toolchain, and their sealed digest-bound evidence records). Verdict: accepted | partial (only review holds outstanding) | blocked (every deficit named per output). A lifecycle 'done' is not acceptance; a task whose outputs were never registered is blocked — the C2 uncited-done shape.",
+            "Join the finished state to the stored contract for `task_id`, live from current bytes: declared inputs still registered at their contract digests; every declared output registered with the contract's class, root and producer, inside the contract's resource bounds, with no unregistered emitted child beside its root (a sibling that appeared after the contract was stored and is claimed by no card in either registry), and ADMITTED under the V1 receipt machinery (receipts re-validated against current bytes, toolchain, and their sealed digest-bound evidence records). Verdict: accepted | partial (only review holds outstanding) | blocked (every deficit named per output). A lifecycle 'done' is not acceptance; a task whose outputs were never registered is blocked — the C2 uncited-done shape.",
             READ_HINTS,
             schema(&[("task_id", s())], &["task_id"]),
         ),

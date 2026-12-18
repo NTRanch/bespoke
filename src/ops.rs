@@ -792,7 +792,17 @@ pub fn artifact_card_verify(cfg: &Config, args: &Value) -> OpResult {
 /// their live receipt states; with `submit`, record a
 /// receipt first (its evidence record must verify under
 /// record-seal/1 and bind the artefact at the attested
-/// manifest digest).
+/// manifest digest). The receipt is the value of the
+/// `submit` key, one object with fields: "gate" (string,
+/// one of the class's required gates), "result" (string,
+/// "pass" to count), "manifest_digest" and
+/// "toolchain_digest" (strings, both from the register
+/// response — for a record inside the artefact root the
+/// record carries the response's
+/// "binding_manifest_digest"), "record_path" (string).
+/// The full envelope, with a minimal example, is stated
+/// by registry::receipt_envelope_help and carried by
+/// every submit error.
 pub fn artifact_gate_status(cfg: &Config, args: &Value) -> OpResult {
     crate::registry::gate_status(&cfg.state_dir, args)
 }
@@ -819,9 +829,11 @@ pub fn task_contract_check(cfg: &Config, args: &Value) -> OpResult {
 /// stored contract for a task id: every output
 /// registered with the contract's class, root and
 /// producer, inside its resource bounds, no
-/// unregistered emitted child beside it, and ADMITTED
-/// under the V1 receipt machinery. Verdict: accepted |
-/// partial | blocked — never a bare "done".
+/// unregistered emitted child beside it (a sibling
+/// that appeared after the contract was stored and is
+/// claimed by no card in either registry), and
+/// ADMITTED under the V1 receipt machinery. Verdict:
+/// accepted | partial | blocked — never a bare "done".
 pub fn task_run_check(cfg: &Config, args: &Value) -> OpResult {
     crate::taskgate::run_check(&cfg.state_dir, args)
 }

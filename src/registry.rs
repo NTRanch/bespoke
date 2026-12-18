@@ -27,7 +27,12 @@
 //! the toolchain digest — plus the path of a record that
 //! (a) verifies under record-seal/1 and (b) binds the
 //! receipt by naming the artefact and carrying the same
-//! manifest digest in its body. Receipts are re-validated
+//! manifest digest in its body. A record that lives
+//! inside the artefact root binds instead by the
+//! digest of the root excluding the record itself
+//! (record_binds): the only digest it can state
+//! truthfully, its own bytes remaining bound by its
+//! seal. Receipts are re-validated
 //! live at every status read: changed artefact bytes,
 //! a changed toolchain, a tampered or re-sealed-over-old-
 //! bytes record, or a zero-examined "pass" against a
@@ -50,8 +55,33 @@ pub const REGISTRY_SPEC: &str = "artifact-registry/1";
 /// files; one file is hashed at most this many bytes.
 /// Exceeding either makes the manifest PARTIAL, and a
 /// partial manifest never admits.
-pub const MAX_MANIFEST_FILES: usize = 4096;
+///
+/// The file bound is a runaway guard, not a ration: it
+/// exists to refuse a pathological tree (a whole disk, a
+/// target/ directory with a million artefacts), never to
+/// park a legitimate lane output at partial. The estate's
+/// largest documented output at the cure of record
+/// (bespoke-twin-cure-20261217) is lane A's 7,001-file
+/// texture tree; the bound stands at 2^18 = 262,144
+/// files, ~37x that population. The honest cost at the
+/// bound: each child stores ~130 bytes of manifest JSON
+/// in the registry document, so a card at the bound
+/// carries ~34 MB of children — bounded, visible, and
+/// paid only by a registration that actually happens.
+pub const MAX_MANIFEST_FILES: usize = 262_144;
 pub const MAX_FILE_BYTES: u64 = 32_000_000;
+
+/// This twin's registry name, for the task gate's
+/// per-output registry assignment (crate::taskgate).
+/// (Gunsmith's mirror carries "gunsmith".)
+pub const HOME_REGISTRY: &str = "bespoke";
+
+/// The twin registries a task contract may assign an
+/// output to: this twin, or the peer twin — whose store
+/// the run gate joins when the caller supplies it.
+pub fn known_registry(name: &str) -> bool {
+    matches!(name, "bespoke" | "gunsmith")
+}
 
 /// This twin's lane label (bespoke is the NSFW twin;
 /// gunsmith's mirror carries `"sfw"`).
@@ -279,6 +309,11 @@ pub struct Manifest {
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, partial: &mut bool) {
+    // The bound already blew: stop walking, so a runaway
+    // tree costs ~the bound, not its whole population.
+    if *partial {
+        return;
+    }
     let mut entries: Vec<PathBuf> = Vec::new();
     if let Ok(rd) = fs::read_dir(dir) {
         for entry in rd.flatten() {
@@ -287,10 +322,6 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, partial: &mut bool) {
     }
     entries.sort();
     for path in entries {
-        if out.len() >= MAX_MANIFEST_FILES {
-            *partial = true;
-            return;
-        }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
         if name.as_deref() == Some(".git") {
             continue;
@@ -301,15 +332,60 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, partial: &mut bool) {
         if meta.is_dir() {
             collect_files(&path, out, partial);
         } else if meta.is_file() {
+            // The bound counts FILES, not entries: a
+            // directory or a .git child never spends it.
+            if out.len() >= MAX_MANIFEST_FILES {
+                *partial = true;
+                return;
+            }
             out.push(path);
         }
     }
 }
 
 pub fn manifest_of(root: &Path) -> Result<Manifest, Failure> {
+    manifest_inner(root, None)
+}
+
+/// The manifest of `root` with one file left out — the
+/// binding digest for an evidence record that lives
+/// inside the root it evidences (see record_binds).
+/// A file outside the root excludes nothing.
+pub fn manifest_of_excluding(root: &Path, exclude: &Path) -> Result<Manifest, Failure> {
+    manifest_inner(root, Some(exclude))
+}
+
+fn manifest_inner(root: &Path, exclude: Option<&Path>) -> Result<Manifest, Failure> {
+    // The excluded file, resolved to the manifest's own
+    // relative form ('/'-joined), when it genuinely sits
+    // inside the root. Canonical paths on both sides, so
+    // a symlinked prefix cannot fake an inside.
+    let exclude_rel: Option<String> = match exclude {
+        None => None,
+        Some(path) => match (fs::canonicalize(root), fs::canonicalize(path)) {
+            (Ok(canon_root), Ok(canon_path)) => {
+                canon_path.strip_prefix(&canon_root).ok().map(|rel| {
+                    rel.components()
+                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                })
+            }
+            _ => None,
+        },
+    };
     let mut files: Vec<PathBuf> = Vec::new();
     let mut partial = false;
     if root.is_file() {
+        // The root is the excluded file itself: the
+        // manifest of everything else is empty.
+        if exclude_rel.as_deref() == Some("") {
+            return Ok(Manifest {
+                digest: sha256_hex(&[]),
+                children: Vec::new(),
+                partial: false,
+            });
+        }
         files.push(root.to_path_buf());
     } else if root.is_dir() {
         collect_files(root, &mut files, &mut partial);
@@ -340,6 +416,9 @@ pub fn manifest_of(root: &Path) -> Result<Manifest, Failure> {
             .and_then(|b| file.strip_prefix(b).ok())
             .map(|r| r.to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|| file.display().to_string());
+        if exclude_rel.as_deref() == Some(rel.as_str()) {
+            continue;
+        }
         canonical.push_str(&rel);
         canonical.push('\0');
         canonical.push_str(&digest);
@@ -375,6 +454,39 @@ fn current_toolchain_digest(card: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string()
+}
+
+/// Does an evidence record's body bind artefact `id`
+/// at the manifest digest a receipt attests? Two
+/// forms. The plain form: the body names the artefact
+/// and carries the digest itself. The self-excluded
+/// form, for a record that lives INSIDE the artefact
+/// root (a lane record evidencing its own task_run
+/// output): the body carries the digest of the root
+/// EXCLUDING the record file — the only digest such a
+/// record can state truthfully, since any digest over
+/// its own final bytes is falsified by the stating.
+/// The record's own bytes stay bound by its
+/// record-seal, which the caller verifies in the same
+/// check; every other file in the root is bound by the
+/// self-excluded digest exactly as by the plain one.
+/// Before the cure of record (bespoke-twin-cure-
+/// 20261217) only the plain form existed, and lanes
+/// closed through a separate binding document outside
+/// the root for exactly this reason.
+fn record_binds(card: &Value, record_path: &str, body: &str, attested_manifest: &str) -> bool {
+    let id = card.get("id").and_then(Value::as_str).unwrap_or("");
+    if !body.contains(id) {
+        return false;
+    }
+    if body.contains(attested_manifest) {
+        return true;
+    }
+    let root = PathBuf::from(card.get("root").and_then(Value::as_str).unwrap_or(""));
+    match manifest_of_excluding(&root, Path::new(record_path)) {
+        Ok(m) => !m.partial && body.contains(m.digest.as_str()),
+        Err(_) => false,
+    }
 }
 
 /// One required gate's live evaluation.
@@ -440,8 +552,7 @@ fn receipt_state(
         );
     }
     let body = String::from_utf8_lossy(&bytes);
-    let id = card.get("id").and_then(Value::as_str).unwrap_or("");
-    if !body.contains(id) || !body.contains(current_manifest) {
+    if !record_binds(card, record_path, &body, current_manifest) {
         return (
             "invalid",
             "the evidence record no longer binds this artefact's current digest".to_string(),
@@ -592,6 +703,46 @@ fn opt_str(args: &Value, key: &str) -> Option<String> {
     args.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
+/// The producer a registration asserts, resolved from
+/// the argument shapes callers actually use, in order:
+/// the flat producer_identity / producer_revision pair;
+/// a nested producer object {identity, revision} — the
+/// shape a task contract itself carries; or a producer
+/// string "identity@revision". Before the cure of
+/// record (bespoke-twin-cure-20261217) only the flat
+/// pair was read: a card filed in either other shape
+/// stored an empty producer and a toolchain digest of
+/// sha256("@"), and the run gate then failed the join
+/// as "wrong producer" against the very contract whose
+/// producer the caller had passed in the other shape.
+fn producer_of(args: &Value) -> (String, String) {
+    let flat_identity = opt_str(args, "producer_identity");
+    let flat_revision = opt_str(args, "producer_revision");
+    if flat_identity.is_some() || flat_revision.is_some() {
+        return (
+            flat_identity.unwrap_or_default(),
+            flat_revision.unwrap_or_default(),
+        );
+    }
+    match args.get("producer") {
+        Some(Value::Object(obj)) => (
+            obj.get("identity")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            obj.get("revision")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+        Some(Value::String(s)) => match s.split_once('@') {
+            Some((identity, revision)) => (identity.to_string(), revision.to_string()),
+            None => (s.clone(), String::new()),
+        },
+        _ => (String::new(), String::new()),
+    }
+}
+
 /// artifact_register — register one artefact card (or
 /// re-register an id, which supersedes its card; receipts
 /// earned against the old bytes go stale on their own).
@@ -622,6 +773,7 @@ pub fn register(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
     }
     let root_path = PathBuf::from(&root);
     let manifest = manifest_of(&root_path)?;
+    let (producer_identity, producer_revision) = producer_of(args);
     let toolchain_digest = match opt_str(args, "toolchain_path") {
         Some(path) => match fs::read(&path) {
             Ok(bytes) => sha256_hex(&bytes),
@@ -632,14 +784,7 @@ pub fn register(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
                 ));
             }
         },
-        None => sha256_hex(
-            format!(
-                "{}@{}",
-                opt_str(args, "producer_identity").unwrap_or_default(),
-                opt_str(args, "producer_revision").unwrap_or_default()
-            )
-            .as_bytes(),
-        ),
+        None => sha256_hex(format!("{producer_identity}@{producer_revision}").as_bytes()),
     };
     let gates: Vec<Value> = required_gates(&class)
         .map(|g| g.iter().map(|g| json!(g)).collect())
@@ -653,8 +798,8 @@ pub fn register(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
         "origin": opt_str(args, "origin").unwrap_or_default(),
         "owner": opt_str(args, "owner").unwrap_or_default(),
         "producer": {
-            "identity": opt_str(args, "producer_identity").unwrap_or_default(),
-            "revision": opt_str(args, "producer_revision").unwrap_or_default(),
+            "identity": producer_identity,
+            "revision": producer_revision,
         },
         "root": root,
         "manifest_digest": manifest.digest,
@@ -675,7 +820,33 @@ pub fn register(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
         .retain(|c| c.get("id").and_then(Value::as_str) != Some(id.as_str()));
     store.artefacts.push(card.clone());
     save_store(store_dir, &store)?;
-    Ok(card_view(&store, &card))
+    let mut view = card_view(&store, &card);
+    // The authoring surface for the self-excluded
+    // binding (record_binds): a caller naming the
+    // record that will evidence this artefact
+    // (`binding_record`, a path inside the root) learns
+    // the digest that record must carry — the digest
+    // of the root excluding the record itself, stable
+    // under any later edit of the record. Null when
+    // the named path is not inside the root (no
+    // exclusion engaged; the record binds plainly).
+    if let Some(binding_record) = opt_str(args, "binding_record") {
+        let engaged = match (
+            fs::canonicalize(&root_path),
+            fs::canonicalize(&binding_record),
+        ) {
+            (Ok(r), Ok(p)) => p.strip_prefix(&r).is_ok(),
+            _ => false,
+        };
+        if engaged {
+            let excluded = manifest_of_excluding(&root_path, Path::new(&binding_record))?;
+            view["binding_manifest_digest"] = json!(excluded.digest);
+            view["binding_manifest_partial"] = json!(excluded.partial);
+        } else {
+            view["binding_manifest_digest"] = Value::Null;
+        }
+    }
+    Ok(view)
 }
 
 /// artifact_card_verify — recompute one card against the
@@ -744,11 +915,50 @@ pub fn card_verify(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
     }))
 }
 
+/// The receipt envelope, stated once and carried by
+/// every surface that must teach it (the submit errors
+/// below, the CLI usage, the ops doc). Before the
+/// discoverability cure of record
+/// (bespoke-twin-cure-20261217, sub-defect 5) the
+/// envelope existed nowhere: the usage named only
+/// `--receipt FILE`, the errors named one missing field
+/// at a time, and two fields a receipt needs to COUNT
+/// (result, toolchain_digest) were never validated or
+/// mentioned at submit — a receipt missing either was
+/// accepted, stored, and then read as a fail or as
+/// stale, which lanes discovered one burned round at a
+/// time (lane C: three BSP-PARAMS rounds and a
+/// toolchain-stale round).
+pub fn receipt_envelope_help() -> &'static str {
+    "a receipt is ONE JSON object — as a CLI --receipt file it is the whole file; \
+     on the ops surface it is the value of the \"submit\" key (do not wrap it in a \
+     further \"submit\" key). Fields the registry reads:\n\
+     \"gate\": string, required — one of the artefact class's required gates \
+     (artifact-gates with no receipt lists them for a card)\n\
+     \"result\": string, required — \"pass\" for the gate to count; any other value \
+     records a fail\n\
+     \"manifest_digest\": string, required — the artefact's manifest digest from \
+     the register response (for a record inside the artefact root, the digest it \
+     must carry is the response's \"binding_manifest_digest\")\n\
+     \"toolchain_digest\": string, required — the card's toolchain digest from the \
+     register response; a receipt earned under another toolchain does not count \
+     for this card\n\
+     \"record_path\": string, required — a record-seal/1 record naming the artefact \
+     id and carrying the manifest digest (or, for a record inside the root, the \
+     binding digest)\n\
+     \"examined\" (integer) and \"target_nonempty\" (boolean): census-class gates only\n\
+     Any other fields are stored with the receipt and not read.\n\
+     Minimal well-formed receipt: {\"gate\": \"release_manifest_check\", \
+     \"result\": \"pass\", \"manifest_digest\": \"<64 hex>\", \
+     \"toolchain_digest\": \"<64 hex>\", \"record_path\": \"/path/to/RECORD.md\"}"
+}
+
 /// artifact_gate_status — the required gates of one card
 /// and their live receipt states. With `submit`, a receipt
 /// is first validated (gate known for the class; evidence
 /// record sealed and binding) and recorded, then the
-/// status is read.
+/// status is read. Submit-shape failures carry
+/// receipt_envelope_help: the error is the documentation.
 pub fn gate_status(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
     let id = arg_str(args, "id")?;
     // A submission mutates the store; a bare status read does not.
@@ -767,30 +977,85 @@ pub fn gate_status(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
             )
         })?;
     if let Some(submit) = args.get("submit") {
+        let help = receipt_envelope_help();
+        if !submit.is_object() {
+            return Err(Failure::params(format!(
+                "`submit` must be a receipt object\n{help}"
+            )));
+        }
+        if submit.get("submit").is_some() && submit.get("gate").is_none() {
+            return Err(Failure::params(format!(
+                "the receipt is wrapped in a further \"submit\" key: the registry \
+                 reads the receipt object itself, not an envelope around it\n{help}"
+            )));
+        }
         let gate = submit
             .get("gate")
             .and_then(Value::as_str)
-            .ok_or_else(|| Failure::params("`submit.gate` must be a string".to_string()))?;
+            .ok_or_else(|| Failure::params(format!("`submit.gate` must be a string\n{help}")))?;
         let class = card.get("class").and_then(Value::as_str).unwrap_or("");
         let known = required_gates(class)
             .map(|g| g.contains(&gate))
             .unwrap_or(false);
         if !known {
+            let gates = required_gates(class)
+                .map(|g| g.join(", "))
+                .unwrap_or_else(|| "<none: unknown class>".to_string());
             return Err(Failure::domain(
                 "BSP-REG-GATE",
-                format!("gate '{gate}' is not a required gate of class '{class}'"),
+                format!(
+                    "gate '{gate}' is not a required gate of class '{class}'; \
+                     the required gates are: {gates}"
+                ),
             ));
         }
         let manifest_digest = submit
             .get("manifest_digest")
             .and_then(Value::as_str)
             .ok_or_else(|| {
-                Failure::params("`submit.manifest_digest` must be a string".to_string())
+                Failure::params(format!("`submit.manifest_digest` must be a string\n{help}"))
             })?;
         let record_path = submit
             .get("record_path")
             .and_then(Value::as_str)
-            .ok_or_else(|| Failure::params("`submit.record_path` must be a string".to_string()))?;
+            .ok_or_else(|| {
+                Failure::params(format!("`submit.record_path` must be a string\n{help}"))
+            })?;
+        // Two fields are not read until evaluation, where
+        // their absence can only read as a fail (result)
+        // or as stale (toolchain_digest). Refusing them
+        // here loses nothing — such a receipt could
+        // never count — and turns two silent traps into
+        // one teaching error each.
+        if submit.get("result").and_then(Value::as_str).is_none() {
+            return Err(Failure::params(format!(
+                "`submit.result` must be a string (\"pass\" for the gate to count; \
+                 any other value records a fail): without it the receipt can only \
+                 read as a fail\n{help}"
+            )));
+        }
+        let card_toolchain = card
+            .get("toolchain_digest")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        match submit.get("toolchain_digest").and_then(Value::as_str) {
+            None => {
+                return Err(Failure::params(format!(
+                    "`submit.toolchain_digest` must be a string — this card's \
+                     toolchain digest, from the register response: {card_toolchain}; \
+                     without it the receipt can only read as stale\n{help}"
+                )));
+            }
+            Some(given) if given != card_toolchain => {
+                return Err(Failure::params(format!(
+                    "`submit.toolchain_digest` names toolchain {given}, but this \
+                     card's toolchain digest is {card_toolchain} (from the register \
+                     response): a receipt earned under another toolchain does not \
+                     count for this card\n{help}"
+                )));
+            }
+            _ => {}
+        }
         let bytes = fs::read(record_path).map_err(|e| {
             Failure::domain(
                 "BSP-REG-RECEIPT",
@@ -809,13 +1074,16 @@ pub fn gate_status(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
             ));
         }
         let body = String::from_utf8_lossy(&bytes);
-        if !body.contains(&id) || !body.contains(manifest_digest) {
+        if !record_binds(&card, record_path, &body, manifest_digest) {
             return Err(Failure::domain(
                 "BSP-REG-RECEIPT",
                 format!(
                     "evidence record {record_path} does not bind artefact {id} at manifest \
                      {manifest_digest} (the record must name the artefact and carry the \
-                     manifest digest the receipt attests)"
+                     manifest digest the receipt attests — or, for a record inside the \
+                     artefact root, the digest of the root excluding the record itself; \
+                     both digests are stated in the register response, as \
+                     manifest_digest and binding_manifest_digest)"
                 ),
             ));
         }

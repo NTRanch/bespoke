@@ -17,7 +17,12 @@
 //!   stored contract: inputs re-validated live, every
 //!   output registered with the contract's class, root
 //!   and producer, inside its resource bounds, with no
-//!   unregistered emitted child beside it, and
+//!   unregistered emitted child beside it — an emitted
+//!   child being a sibling that appeared after the
+//!   contract was stored and is claimed by no card in
+//!   either registry (the clause at its cured width,
+//!   per the sibling-scan determination of record,
+//!   RECORD-DET-SIBLING-SCAN) — and
 //!   ADMITTED under the V1 receipt machinery (receipts
 //!   re-validated against current bytes at every read
 //!   — an unsealed or stale evidence record stops
@@ -25,6 +30,26 @@
 //!   blocked, with named reasons; "done" is a lifecycle
 //!   word and is never derived here. Acceptance is
 //!   derived, never stored.
+//!
+//! Two semantics are the twin-cure of record
+//! (bespoke-twin-cure-20261217). First, the emitted-
+//! child scan charges a run only with siblings that
+//! appeared AFTER its contract was first stored: the
+//! child directories standing beside each output root
+//! at filing time are captured into the stored
+//! contract as its parent baseline (preserved across
+//! supersessions), because a shared parent — the
+//! fleet's lane-records directory, a repo worktree —
+//! holds other lanes' directories that this run does
+//! not own. Second, an output may declare
+//! `registry: "bespoke" | "gunsmith"` in the contract:
+//! a dual-registry lane's outputs live one part in
+//! each twin's store, and the run gate joins a
+//! peer-assigned output from the peer store when the
+//! caller supplies `peer_store_dir` — and blocks with
+//! a named reason when it does not, rather than
+//! reporting the output unregistered in a store it
+//! never belonged to.
 //!
 //! The adversarial corpus is the audit's C2 census:
 //! tracker entries marked done with no citation (ache
@@ -129,6 +154,49 @@ fn input_problems(store: &crate::registry::Store, contract: &Value) -> Vec<Strin
     problems
 }
 
+/// The child directories standing beside each declared
+/// output root at filing time, keyed by parent path.
+/// The run gate charges a run only with siblings that
+/// appeared after this baseline: what already stood in
+/// a shared parent — another lane's record directory in
+/// the fleet's lane-records home, the sibling crates of
+/// a repo worktree — is not this run's emission and
+/// must never block it. (Before the cure of record the
+/// scan had no baseline and charged every unregistered
+/// sibling, which blocked lane F's close on both of its
+/// output parents at once.)
+fn parent_baseline(contract: &Value) -> Value {
+    let mut map = serde_json::Map::new();
+    for output in field_arr(contract, "outputs") {
+        let root = PathBuf::from(field_str(output, "root"));
+        let Some(parent) = root.parent() else {
+            continue;
+        };
+        let key = parent.display().to_string();
+        if map.contains_key(&key) {
+            continue;
+        }
+        let mut names: Vec<String> = Vec::new();
+        if let Ok(rd) = fs::read_dir(parent) {
+            for entry in rd.flatten() {
+                let path = entry.path();
+                if path.file_name().map(|n| n.to_string_lossy()) == Some(".git".into()) {
+                    continue;
+                }
+                if fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false) {
+                    names.push(entry.file_name().to_string_lossy().into_owned());
+                }
+            }
+        }
+        names.sort();
+        map.insert(
+            key,
+            Value::Array(names.into_iter().map(Value::String).collect()),
+        );
+    }
+    Value::Object(map)
+}
+
 // ----------------------------------------------------------------
 // task_contract_check
 
@@ -211,6 +279,15 @@ pub fn contract_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> 
         }
         if field_str(output, "root").is_empty() {
             shape_problems.push(format!("output '{id}' declares no root"));
+        }
+        if let Some(registry) = output.get("registry") {
+            match registry.as_str() {
+                Some(name) if crate::registry::known_registry(name) => {}
+                _ => shape_problems.push(format!(
+                    "output '{id}' names unknown registry '{}'",
+                    registry.as_str().unwrap_or("<non-string>")
+                )),
+            }
         }
     }
     checks.push(check(
@@ -299,10 +376,26 @@ pub fn contract_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> 
     let mut stored = false;
     if passed {
         let mut store = store;
+        // The parent baseline rides the stored contract
+        // (it is twin-computed state, not declaration:
+        // contract_digest's fixed key set excludes it).
+        // Captured at FIRST store for the task id and
+        // preserved across supersessions — a hold-
+        // clearance re-filing must not re-baseline a run
+        // already in flight.
+        let baseline = store
+            .contracts
+            .iter()
+            .find(|c| c.get("task_id").and_then(Value::as_str) == Some(task_id))
+            .and_then(|c| c.get("parent_baseline"))
+            .cloned()
+            .unwrap_or_else(|| parent_baseline(contract));
+        let mut stored_contract = contract.clone();
+        stored_contract["parent_baseline"] = baseline;
         store
             .contracts
             .retain(|c| c.get("task_id").and_then(Value::as_str) != Some(task_id));
-        store.contracts.push(contract.clone());
+        store.contracts.push(stored_contract);
         save_store(store_dir, &store)?;
         stored = true;
     }
@@ -326,7 +419,9 @@ pub fn contract_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> 
 /// each output must be registered with the contract's
 /// class, root and producer, sit inside the resource
 /// bounds, have no unregistered emitted child beside
-/// it, and be ADMITTED under the V1 machinery — held
+/// it (a sibling that appeared after the contract was
+/// stored and is claimed by no card in either
+/// registry), and be ADMITTED under the V1 machinery — held
 /// outputs hold the run at partial, everything short
 /// of admitted otherwise blocks it. The contract's own
 /// outstanding review holds hold the run at partial;
@@ -348,6 +443,15 @@ pub fn run_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
     })?;
     let contract = contract.clone();
 
+    // A dual-registry run joins its peer-assigned
+    // outputs from the peer twin's store, supplied by
+    // the caller; without it those outputs block with
+    // a named reason (see the per-output join below).
+    let peer_store = match args.get("peer_store_dir").and_then(Value::as_str) {
+        Some(dir) => Some(load_store(Path::new(dir))?),
+        None => None,
+    };
+
     let mut blocked: Vec<String> = Vec::new();
     let mut partial: Vec<String> = Vec::new();
 
@@ -364,11 +468,20 @@ pub fn run_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
     let max_files = bounds.get("max_output_files").and_then(Value::as_u64).unwrap_or(0);
     let max_bytes = bounds.get("max_output_bytes").and_then(Value::as_u64).unwrap_or(0);
 
-    let registered_roots: Vec<PathBuf> = store
+    let mut registered_roots: Vec<PathBuf> = store
         .artefacts
         .iter()
         .filter_map(|c| c.get("root").and_then(Value::as_str).map(PathBuf::from))
         .collect();
+    if let Some(peer) = &peer_store {
+        // A sibling claimed by the peer twin's registry
+        // is claimed, for the emitted-child scan below.
+        registered_roots.extend(
+            peer.artefacts
+                .iter()
+                .filter_map(|c| c.get("root").and_then(Value::as_str).map(PathBuf::from)),
+        );
+    }
     let declared_roots: Vec<PathBuf> = field_arr(&contract, "outputs")
         .iter()
         .map(|o| PathBuf::from(field_str(o, "root")))
@@ -384,12 +497,42 @@ pub fn run_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
         let mut out_blocked = false;
         let mut out_partial = false;
 
-        match find_card(&store, id) {
+        // Per-output registry assignment: an output
+        // assigned to the peer twin joins from the peer
+        // store; an unassigned output, or one assigned
+        // here, joins from this twin's store.
+        let assigned = field_str(output, "registry");
+        let joins_peer = !assigned.is_empty() && assigned != crate::registry::HOME_REGISTRY;
+        let peer_missing = joins_peer && peer_store.is_none();
+        if peer_missing {
+            out_blocked = true;
+            reasons.push(format!(
+                "output {id} is assigned to the '{assigned}' registry, but no peer \
+                 store was supplied to join it (pass peer_store_dir): this twin \
+                 cannot see the run whole"
+            ));
+        }
+        let join_store: &crate::registry::Store = if joins_peer {
+            match &peer_store {
+                Some(peer) => peer,
+                None => &store,
+            }
+        } else {
+            &store
+        };
+
+        match if peer_missing {
+            None
+        } else {
+            find_card(join_store, id)
+        } {
             None => {
                 out_blocked = true;
-                reasons.push(format!(
-                    "output {id} is not registered: the run claims it, the registry holds nothing behind the claim"
-                ));
+                if !peer_missing {
+                    reasons.push(format!(
+                        "output {id} is not registered: the run claims it, the registry holds nothing behind the claim"
+                    ));
+                }
             }
             Some(card) => {
                 let card_class = field_str(card, "class");
@@ -448,8 +591,9 @@ pub fn run_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
                     }
                 }
                 // Admission, derived live by the V1
-                // machinery.
-                let (status, admission_reasons) = admission(&store, card);
+                // machinery, in the store the output
+                // was joined from.
+                let (status, admission_reasons) = admission(join_store, card);
                 match status.as_str() {
                     "admitted" => {}
                     "held" => {
@@ -467,11 +611,25 @@ pub fn run_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
         // Unregistered emitted children: directories
         // beside the output root that are neither a
         // registered artefact root nor a declared
-        // output root of this contract.
+        // output root of this contract — and were not
+        // already standing there when the contract was
+        // first stored (the parent baseline). A legacy
+        // stored contract carries no baseline; for it
+        // the scan keeps its original, stricter shape.
         let root_path = PathBuf::from(root);
         if let Some(parent) = root_path.parent()
             && scanned_parents.insert(parent.to_path_buf())
         {
+            let baseline: Option<Vec<String>> = contract
+                .get("parent_baseline")
+                .and_then(|b| b.get(parent.display().to_string()))
+                .and_then(Value::as_array)
+                .map(|names| {
+                    names
+                        .iter()
+                        .filter_map(|n| n.as_str().map(str::to_string))
+                        .collect()
+                });
             let mut children: Vec<PathBuf> = Vec::new();
             if let Ok(rd) = fs::read_dir(parent) {
                 children = rd.flatten().map(|e| e.path()).collect();
@@ -484,15 +642,24 @@ pub fn run_check(store_dir: &Path, args: &Value) -> Result<Value, Failure> {
                 if !meta.is_dir() {
                     continue;
                 }
-                if child.file_name().map(|n| n.to_string_lossy()) == Some(".git".into()) {
+                let child_name = child
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if child_name == ".git" {
                     continue;
                 }
                 if registered_roots.contains(&child) || declared_roots.contains(&child) {
                     continue;
                 }
+                if let Some(names) = &baseline
+                    && names.contains(&child_name)
+                {
+                    continue;
+                }
                 out_blocked = true;
                 reasons.push(format!(
-                    "unregistered emitted child {} beside output {id}: work the run produced that no card claims",
+                    "unregistered emitted child {} beside output {id}: appeared after the contract was stored and no card claims it",
                     child.display()
                 ));
             }

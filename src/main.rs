@@ -122,12 +122,22 @@ fn main() -> ExitCode {
 
 fn usage_fail(message: &str) -> ExitCode {
     eprintln!("bespoke: {message}");
+    if message.contains("artifact-gates") || message.contains("receipt") {
+        // The receipt envelope, stated at the point of
+        // failure (sub-defect 5 of record): a gates or
+        // receipt usage error prints the shape it failed
+        // to use, so the correction needs no folklore.
+        eprintln!(
+            "receipt envelope: {}",
+            bespoke::registry::receipt_envelope_help()
+        );
+    }
     eprintln!(
         "usage: bespoke [--opt-root D] [--roster F] [--skills-root D] [--trim-root D] [--mirror-root D] \
          [--state-dir D] [--catalogue-root D] [serve | tui | census | verify <member> | \
          regenerate <member> | skills | skill-verify <skill> | \
          adapt-verify <skill> [--record FILE --source-key KEY] | artifact-register <card.json> | artifact-verify <id> | artifact-gates <id> [--receipt FILE] | artifact-reconcile [ROOT ...] | \
-         task-contract <contract.json> | task-run <task-id> | skills-list [--cursor C] | \
+         task-contract <contract.json> | task-run <task-id> [--peer-store-dir D] | skills-list [--cursor C] | \
          skills-get <uri> | drift [--live] | \
          events | events-poll <event-name> [--member M] [--cursor C] [--max-events N] \
          [--max-age-ms N] | \
@@ -320,7 +330,23 @@ fn cli(cfg: Config, cmd: &str, args: &[String]) -> ExitCode {
             None => return usage_fail("task-contract needs a contract JSON file"),
         },
         "task-run" => match args.first() {
-            Some(id) => ops::task_run_check(&cfg, &serde_json::json!({"task_id": id})),
+            Some(id) => {
+                let mut payload = serde_json::json!({"task_id": id});
+                let mut j = 1;
+                while j < args.len() {
+                    let Some(v) = args.get(j + 1) else {
+                        return usage_fail(&format!("{} needs a value", args[j]));
+                    };
+                    match args[j].as_str() {
+                        "--peer-store-dir" => payload["peer_store_dir"] = serde_json::json!(v),
+                        other => {
+                            return usage_fail(&format!("unknown task-run flag: {other}"));
+                        }
+                    }
+                    j += 2;
+                }
+                ops::task_run_check(&cfg, &payload)
+            }
             None => return usage_fail("task-run needs a task id"),
         },
         "skills-list" => {
