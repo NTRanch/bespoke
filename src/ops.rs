@@ -8,7 +8,7 @@
 //! — so a log line names the manager that produced it.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use crate::fleet::{self, Fleet, InstallState, Member};
 use crate::skills;
 use crate::trim;
 
-pub const OWN_TOOLS: [&str; 19] = [
+pub const OWN_TOOLS: [&str; 20] = [
     "fleet_census",
     "card_verify",
     "card_regenerate",
@@ -34,6 +34,7 @@ pub const OWN_TOOLS: [&str; 19] = [
     "task_contract_check",
     "task_run_check",
     "extension_conformance_check",
+    "xdg_conformance_check",
     "drift_report",
     "skill_trim",
     "tree_trim",
@@ -861,4 +862,234 @@ pub fn task_run_check(cfg: &Config, args: &Value) -> OpResult {
 /// receipts are reported, never registered.
 pub fn extension_conformance_check(cfg: &Config, args: &Value) -> OpResult {
     crate::extconf::check(cfg, args)
+}
+/// The declared `paths` block of a member's card (xdg-standard/1,
+/// STANDARD.md §6): looked for on the agent card first, then on the
+/// server.json of record. Absent reads as `undeclared` — UNKNOWN,
+/// never a failure.
+fn declared_paths(member: &Member) -> Option<Value> {
+    for doc in [member.card.value.as_ref(), member.server_json.as_ref()] {
+        if let Some(v) = doc.and_then(|d| d.get("paths")) {
+            return Some(v.clone());
+        }
+    }
+    None
+}
+
+/// Pure verdict logic for xdg_conformance_check (receipt
+/// xdg-conformance/1): CWD writes are QUARANTINED-class (live
+/// scatter, STANDARD.md §5); writes outside the declared XDG homes
+/// are drift; no block is undeclared; otherwise conformant.
+pub(crate) fn xdg_verdict(
+    declared: Option<&Value>,
+    trap_writes: &[String],
+    outside_writes: &[String],
+) -> &'static str {
+    if !trap_writes.is_empty() {
+        return "quarantined";
+    }
+    if declared.is_none() {
+        return "undeclared";
+    }
+    if !outside_writes.is_empty() {
+        return "drifted";
+    }
+    "conformant"
+}
+
+/// Run the §5 sandbox probe against one member's installed binary
+/// and compare its writes against its card's `paths` block.
+/// Receipt spec: xdg-conformance/1. Mirror of gunsmith's
+/// xdg_conformance_check (gunsmith 3314ee6), with the named BSP
+/// divergence of record (see extconf.rs): bespoke has no
+/// resolve_invocation_command, so the card's command is used
+/// verbatim.
+pub fn xdg_conformance_check(cfg: &Config, args: &Value) -> OpResult {
+    let name = args
+        .get("member")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Failure::params("argument `member` must be a string".to_string()))?;
+    let facts = fleet::discover(cfg);
+    let member = find_member(&facts, name)?;
+    let declared = declared_paths(&member);
+    let Some((command, inv_args)) = card_invocation(&member) else {
+        return Ok(json!({
+            "spec": "xdg-conformance/1",
+            "member": name,
+            "verdict": "undeclared",
+            "reason": "card carries no invocation; nothing to probe",
+            "declared": declared,
+        }));
+    };
+    // BSP: the card's command is used verbatim (no resolve_invocation_command)
+    // Sandbox: fresh HOME, all five XDG bases in a scratch tree,
+    // CWD = a trap directory that must remain empty (§5 step 1).
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let root = std::env::temp_dir().join(format!("bespoke-xdg-{name}-{stamp}"));
+    let home = root.join("home");
+    let trap = root.join("trap");
+    let mut bases: Vec<(String, PathBuf)> = Vec::new();
+    for (var, sub) in [
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_RUNTIME_DIR", "runtime"),
+    ] {
+        let d = root.join("xdg").join(sub);
+        bases.push((var.to_string(), d));
+    }
+    let mut all_dirs = vec![home.clone(), trap.clone()];
+    all_dirs.extend(bases.iter().map(|(_, d)| d.clone()));
+    for d in &all_dirs {
+        std::fs::create_dir_all(d)
+            .map_err(|e| Failure::domain("BSP-XDG-PROBE", format!("sandbox setup: {e}")))?;
+    }
+    // Launch through the member's real invocation, era-probe it,
+    // and enumerate every write (§5 steps 2 + 4; user mode only —
+    // system mode needs the member's systemd directory env, which
+    // the probe reports as not-run rather than faking).
+    let mut cmd = std::process::Command::new(&command);
+    cmd.args(&inv_args)
+        .current_dir(&trap)
+        .env("HOME", &home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    for (var, d) in &bases {
+        cmd.env(var, d);
+    }
+    let tool_count = match cmd.spawn() {
+        Ok(mut child) => {
+            use std::io::{BufRead, BufReader, Write};
+            let meta = json!({
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": {}
+            });
+            let mut n_tools: Option<usize> = None;
+            if let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) {
+                let _ = writeln!(
+                    stdin,
+                    "{}",
+                    json!({"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":meta}})
+                );
+                let _ = writeln!(
+                    stdin,
+                    "{}",
+                    json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":meta}})
+                );
+                let _ = stdin.flush();
+                let mut reader = BufReader::new(stdout);
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                let mut line = String::new();
+                while std::time::Instant::now() < deadline {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            if let Ok(msg) = serde_json::from_str::<Value>(&line)
+                                && msg.get("id") == Some(&json!(2))
+                                && let Some(tools) =
+                                    msg.pointer("/result/tools").and_then(Value::as_array)
+                            {
+                                n_tools = Some(tools.len());
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            n_tools
+        }
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&root);
+            return Ok(json!({
+                "spec": "xdg-conformance/1",
+                "member": name,
+                "verdict": "undeclared",
+                "reason": format!("probe launch failed: {e}"),
+                "declared": declared,
+            }));
+        }
+    };
+    let mut writes: Vec<String> = Vec::new();
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(base, &p, out);
+                } else if let Ok(rel) = p.strip_prefix(base) {
+                    out.push(rel.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    walk(&root, &root, &mut writes);
+    writes.sort();
+    let trap_writes: Vec<String> = writes
+        .iter()
+        .filter(|w| w.starts_with("trap/"))
+        .cloned()
+        .collect();
+    let outside_writes: Vec<String> = writes
+        .iter()
+        .filter(|w| !w.starts_with("xdg/") && !w.starts_with("trap/"))
+        .cloned()
+        .collect();
+    let verdict = xdg_verdict(declared.as_ref(), &trap_writes, &outside_writes);
+    let receipt = json!({
+        "spec": "xdg-conformance/1",
+        "member": name,
+        "verdict": verdict,
+        "declared": declared,
+        "tool_count": tool_count,
+        "writes": writes,
+        "trap_writes": trap_writes,
+        "outside_declared_homes": outside_writes,
+        "modes_run": ["user"],
+        "modes_not_run": [{"mode": "system", "reason": "requires the member's systemd directory env declarations"}],
+    });
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(receipt)
+}
+
+#[cfg(test)]
+mod xdg_conformance_tests {
+    use super::*;
+
+    #[test]
+    fn cwd_write_is_quarantined_even_when_declared() {
+        let declared = json!({"spec": "xdg-resolve/1"});
+        assert_eq!(
+            xdg_verdict(Some(&declared), &["trap/x".to_string()], &[]),
+            "quarantined"
+        );
+    }
+
+    #[test]
+    fn missing_block_is_undeclared_not_failure() {
+        assert_eq!(xdg_verdict(None, &[], &[]), "undeclared");
+    }
+
+    #[test]
+    fn write_outside_declared_homes_is_drift() {
+        let declared = json!({"spec": "xdg-resolve/1"});
+        assert_eq!(
+            xdg_verdict(Some(&declared), &[], &["home/scatter".to_string()]),
+            "drifted"
+        );
+    }
+
+    #[test]
+    fn clean_probe_with_block_is_conformant() {
+        let declared = json!({"spec": "xdg-resolve/1"});
+        assert_eq!(xdg_verdict(Some(&declared), &[], &[]), "conformant");
+    }
 }

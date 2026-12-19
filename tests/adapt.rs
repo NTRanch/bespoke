@@ -444,7 +444,7 @@ fn skill_census_carries_adapt_verdicts_in_scope() {
 /// of record for the branch (the card re-cut is cut from
 /// the same probe at landing).
 #[test]
-fn built_binary_serves_sixteen_tools_with_adapt_verify() {
+fn built_binary_serves_twenty_tools_with_adapt_verify() {
     let out = bespoke::client::fetch_stdio(
         "env",
         &[
@@ -456,7 +456,7 @@ fn built_binary_serves_sixteen_tools_with_adapt_verify() {
     )
     .expect("the built binary answers a session");
     let names: Vec<&str> = out.tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names.len(), 19, "tools: {names:?}");
+    assert_eq!(names.len(), 20, "tools: {names:?}");
     assert!(names.contains(&"adapt_verify"), "tools: {names:?}");
     assert_eq!(out.server_name, "bespoke");
 }

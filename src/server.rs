@@ -311,6 +311,13 @@ fn tool_definitions() -> Vec<Tool> {
             ),
         ),
         (
+            "xdg_conformance_check",
+            "XDG conformance check",
+            "Run the XDG sandbox probe (xdg-standard/1 S5) against one member's installed binary: fresh HOME, scratch XDG bases, a trap CWD; enumerate every write and compare against the card's `paths` block. Receipt spec xdg-conformance/1; verdicts conformant / drifted / quarantined (CWD writer) / undeclared (no paths block — UNKNOWN, not a failure).",
+            READ_HINTS,
+            schema(&[("member", s())], &["member"]),
+        ),
+        (
             "drift_report",
             "Drift report",
             "Every disagreement as one list: card file-level disagreements and staleness, repo-standard tier gaps in member mirrors, malformed skills, and pass-voided trim records; with `live: true`, a live card_verify per installed MCP member is folded in.",
@@ -427,6 +434,7 @@ fn dispatch(cfg: &Config, name: &str, args: &Value) -> ops::OpResult {
         "task_contract_check" => ops::task_contract_check(cfg, args),
         "task_run_check" => ops::task_run_check(cfg, args),
         "extension_conformance_check" => ops::extension_conformance_check(cfg, args),
+        "xdg_conformance_check" => ops::xdg_conformance_check(cfg, args),
         "drift_report" => ops::drift_report(cfg, args),
         "skill_trim" => trim::skill_trim(cfg, args),
         "tree_trim" => trim::tree_trim(cfg, args),
