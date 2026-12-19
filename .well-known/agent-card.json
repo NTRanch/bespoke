@@ -5,9 +5,9 @@
         "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
         "params": {
           "generatedFrom": {
-            "date": "2026-12-16",
+            "date": "2026-12-18",
             "generator": "bespoke 0.10.0",
-            "sourceCommit": "2249d3a"
+            "sourceCommit": "29c58a1"
           },
           "implementation": "rmcp",
           "interface": "mcp",
@@ -39,7 +39,8 @@
             "skill_verify",
             "task_contract_check",
             "task_run_check",
-            "tree_trim"
+            "tree_trim",
+            "xdg_conformance_check"
           ]
         },
         "required": false,
@@ -105,6 +106,14 @@
     },
     {
       "description": "extension_conformance_check: V5 protocol and installed-surface conformance: spawn one target — a fleet member by card invocation, or an explicit command — and run the extension-conformance/1 checks (extension_conformance_check).",
+      "id": "bespoke-surface",
+      "name": "bespoke surface",
+      "tags": [
+        "mcp"
+      ]
+    },
+    {
+      "description": "xdg_conformance_check: Run the XDG sandbox probe (xdg_conformance_check).",
       "id": "bespoke-surface",
       "name": "bespoke surface",
       "tags": [
