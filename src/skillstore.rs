@@ -1456,6 +1456,44 @@ mod tests {
     }
 
     #[test]
+    fn tier3_scenario_records_provisional_with_true_wilson() {
+        // The gunsmith-side defective-ingest scenario of
+        // record (RECORD-RESUMPTION-20261218 §6), pinned on
+        // this twin too: 10/12 with-skill passes is
+        // provisional (Wilson 0.2005 > 0.20), never measured.
+        let root = temp_dir("bencht3");
+        let dir = write_skill(&root, "local-t3", "nsfw");
+        let mut store = empty_store();
+        ingest_skill(&mut store, &dir, "hatch", "test", "2026-12-18").expect("ingest");
+        let report = json!({"cases": 12, "negatives": 1, "paired_cases": 12,
+                            "arms": {"with_skill": {"passed": 10, "total": 12},
+                                     "without_skill": {"passed": 7, "total": 12}},
+                            "verdict": {"state": "provisional"}, "report_ref": "tier3-proof"});
+        let outcome =
+            record_benchmark(&mut store, "local-t3", &report, "2026-12-18").expect("record");
+        assert_eq!(outcome["benchmark_state"], json!("provisional"));
+        let hw = outcome["recorded_run"]["wilson_half_width"]
+            .as_f64()
+            .unwrap();
+        assert!((hw - 0.2005).abs() < 0.001, "{hw}");
+    }
+
+    #[test]
+    fn missing_arm_count_refused_named() {
+        let root = temp_dir("benchmiss");
+        let dir = write_skill(&root, "local-miss", "nsfw");
+        let mut store = empty_store();
+        ingest_skill(&mut store, &dir, "hatch", "test", "2026-12-18").expect("ingest");
+        let report = json!({"cases": 12, "negatives": 1, "paired_cases": 12,
+                            "arms": {"with_skill": {"total": 12},
+                                     "without_skill": {"passed": 7, "total": 12}},
+                            "verdict": "provisional", "report_ref": "fixture"});
+        let err = record_benchmark(&mut store, "local-miss", &report, "2026-12-18")
+            .expect_err("a missing arm count must be refused, never defaulted");
+        assert!(err.contains("benchmark-report-refused"), "{err}");
+    }
+
+    #[test]
     fn wilson_half_width_shrinks_with_n() {
         let small = wilson_half_width(9, 10);
         let large = wilson_half_width(90, 100);
