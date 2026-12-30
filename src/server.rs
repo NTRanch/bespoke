@@ -109,12 +109,12 @@ fn tool_definitions() -> Vec<Tool> {
         ),
         (
             "skill_census",
-            "Census every skill in scope (the NTRanch mirrors' skills/ dirs + configured corpus roots): name, home, path, Agent Skills format verdict with issues, and trim state per skill.",
+            "Census every skill in scope (the NTRanch mirrors' skills/ dirs + configured corpus roots): name, home, path, Agent Skills format verdict with issues, trim state, and the skillscan gate verdict per skill; BLOCK skills are intake-held and listed under `held` with their findings.",
             schema(&[], &[]),
         ),
         (
             "skill_verify",
-            "Verify one skill by name: Agent Skills format facts plus the surfaces it names — fleet tools it references (resolved to their owning members) and backticked tool-like tokens that resolve to nothing (candidate dead references).",
+            "Verify one skill by name (the skill-intake act): the skillscan gate runs first — a BLOCK verdict refuses the intake (BSP-SKILLSCAN-BLOCK) and an unavailable checker fails closed (BSP-SKILLSCAN-UNAVAILABLE) — then Agent Skills format facts plus the surfaces it names: fleet tools it references (resolved to their owning members) and backticked tool-like tokens that resolve to nothing (candidate dead references).",
             schema(&[("skill", s())], &["skill"]),
         ),
         (

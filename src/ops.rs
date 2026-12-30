@@ -417,36 +417,73 @@ fn write_json_pretty(path: &Path, value: &Value) -> Result<(), Failure> {
         .map_err(|e| Failure::domain("BSP-IO", format!("write {}: {e}", path.display())))
 }
 
-/// skill_census — every skill in scope with format facts and
-/// its trim state (the trim spec's reporting requirement).
+/// skill_census — every skill in scope with format facts, its
+/// trim state (the trim spec's reporting requirement), and its
+/// skillscan gate verdict (see `skillscan`): a BLOCK skill is
+/// intake-held — it appears in `held` with its findings and is
+/// never reported as a clean intake.
 pub fn skill_census(cfg: &Config) -> OpResult {
+    let gate = crate::skillscan::Gate::from_env();
     let all = skills::census(cfg);
     let mut malformed = 0usize;
-    let entries: Vec<Value> = all
-        .iter()
-        .map(|s| {
-            if !s.frontmatter_ok {
-                malformed += 1;
+    let mut held: Vec<Value> = Vec::new();
+    let mut entries: Vec<Value> = Vec::new();
+    for s in &all {
+        if !s.frontmatter_ok {
+            malformed += 1;
+        }
+        let tree = s.path.parent().map(Path::to_path_buf);
+        let state = tree
+            .as_ref()
+            .map(|t| trim::trim_state_for(cfg, t))
+            .unwrap_or_else(|| json!({"state": "never-trimmed"}));
+        let (scan_json, is_held) = match tree.as_ref().map(|t| gate.scan(t)) {
+            Some(Ok(scan)) => {
+                let is_block = scan.verdict == crate::skillscan::Verdict::Block;
+                if is_block {
+                    held.push(json!({
+                        "name": s.name,
+                        "path": s.path.display().to_string(),
+                        "score": scan.report["score"],
+                        "findings": scan.report["findings"],
+                    }));
+                }
+                (
+                    json!({
+                        "verdict": match scan.verdict {
+                            crate::skillscan::Verdict::Clean => "CLEAN",
+                            crate::skillscan::Verdict::Findings => "FINDINGS",
+                            crate::skillscan::Verdict::Block => "BLOCK",
+                        },
+                        "score": scan.report["score"],
+                        "findings": scan.report["findings"],
+                    }),
+                    is_block,
+                )
             }
-            let tree = s.path.parent().map(Path::to_path_buf);
-            let state = tree
-                .as_ref()
-                .map(|t| trim::trim_state_for(cfg, t))
-                .unwrap_or_else(|| json!({"state": "never-trimmed"}));
-            json!({
-                "name": s.name,
-                "home": s.home,
-                "path": s.path.display().to_string(),
-                "format_ok": s.frontmatter_ok,
-                "issues": s.issues,
-                "trim_state": state.get("state").cloned().unwrap_or(json!("never-trimmed")),
-                "trim_verdict": state.get("verdict").cloned().unwrap_or(Value::Null),
-            })
-        })
-        .collect();
+            Some(Err(detail)) => (json!({"verdict": "unavailable", "detail": detail}), false),
+            None => (
+                json!({"verdict": "unavailable", "detail": "no skill dir"}),
+                false,
+            ),
+        };
+        entries.push(json!({
+            "name": s.name,
+            "home": s.home,
+            "path": s.path.display().to_string(),
+            "format_ok": s.frontmatter_ok,
+            "issues": s.issues,
+            "trim_state": state.get("state").cloned().unwrap_or(json!("never-trimmed")),
+            "trim_verdict": state.get("verdict").cloned().unwrap_or(Value::Null),
+            "skillscan": scan_json,
+            "held": is_held,
+        }));
+    }
     Ok(json!({
         "skill_count": all.len(),
         "malformed_count": malformed,
+        "held_count": held.len(),
+        "held": held,
         "skills": entries,
     }))
 }
@@ -467,7 +504,41 @@ pub fn skill_verify(cfg: &Config, args: &Value) -> OpResult {
                 format!("no skill named {needle} in scope"),
             )
         })?;
-    Ok(skills::verify(cfg, facts))
+    // skillscan intake gate (see `skillscan`): BLOCK refuses the
+    // intake; an unavailable checker fails closed.
+    let gate = crate::skillscan::Gate::from_env();
+    let dir = facts.path.parent().map(Path::to_path_buf).ok_or_else(|| {
+        Failure::domain(
+            "BSP-SKILLSCAN-UNAVAILABLE",
+            format!("skill {needle} has no directory to scan"),
+        )
+    })?;
+    let scan = gate.scan(&dir).map_err(|detail| {
+        Failure::domain(
+            "BSP-SKILLSCAN-UNAVAILABLE",
+            format!("skillscan unavailable; refusing intake of {needle}: {detail}"),
+        )
+    })?;
+    if scan.verdict == crate::skillscan::Verdict::Block {
+        return Err(Failure::domain(
+            "BSP-SKILLSCAN-BLOCK",
+            format!(
+                "skillscan BLOCK for {needle}: score {} findings {}",
+                scan.report["score"], scan.report["findings"]
+            ),
+        ));
+    }
+    let mut out = skills::verify(cfg, facts);
+    out["skillscan"] = json!({
+        "verdict": match scan.verdict {
+            crate::skillscan::Verdict::Clean => "CLEAN",
+            crate::skillscan::Verdict::Findings => "FINDINGS",
+            crate::skillscan::Verdict::Block => "BLOCK",
+        },
+        "score": scan.report["score"],
+        "findings": scan.report["findings"],
+    });
+    Ok(out)
 }
 
 /// The base-tier agent-home check (.agents cutover, Phase 3).

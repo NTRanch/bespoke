@@ -31,6 +31,7 @@ pub mod guard;
 pub mod ops;
 pub mod server;
 pub mod skills;
+pub mod skillscan;
 pub mod trim;
 pub mod trimgate;
 pub mod tui;
