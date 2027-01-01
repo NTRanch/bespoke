@@ -546,6 +546,20 @@ pub fn skill_verify(cfg: &Config, args: &Value) -> OpResult {
         crate::skillcard::build_card(facts, "bespoke-skill-verify", &crate::today(), None);
     out["card"] = card;
     out["card_files_truncated"] = json!(card_truncated);
+    // Advisory slice-assessment stamp (SkillSlicer step 3B,
+    // see `skillscan`): the deterministic verify above has
+    // already decided this skill; the stamp is additive
+    // evidence on the output only. It runs only when an
+    // assess model is configured and the checker answers
+    // `assess`; any failure stamps nothing and is never a
+    // verify error.
+    let assess_cfg = crate::skillscan::assess_config();
+    if let Some(dir) = &dir
+        && let Some(stamp) =
+            crate::skillscan::stamp_advisory(dir, assess_cfg.as_ref(), &cfg.state_dir, needle)
+    {
+        out["slice-assessment"] = stamp;
+    }
     Ok(out)
 }
 

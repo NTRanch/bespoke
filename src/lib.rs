@@ -28,7 +28,6 @@
 #![forbid(unsafe_code)]
 
 pub mod adapt;
-pub mod fileconfig;
 pub mod app;
 pub mod card;
 pub mod catalogue;
@@ -36,6 +35,7 @@ pub mod client;
 pub mod evals;
 pub mod events;
 pub mod extconf;
+pub mod fileconfig;
 pub mod fleet;
 pub mod guard;
 pub mod ops;
@@ -44,9 +44,10 @@ pub mod regverify;
 pub mod seal;
 pub mod server;
 pub mod skillcard;
-pub mod skillstore;
 pub mod skills;
+pub mod skillscan;
 pub mod skillserve;
+pub mod skillstore;
 pub mod taskgate;
 pub mod trim;
 pub mod trimgate;
