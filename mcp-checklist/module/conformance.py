@@ -16,17 +16,25 @@ manifest-reading modes at the server member's Cargo.toml. Modes:
       The manifest's license field and CITATION.cff's license both
       equal the SPDX id of the repo's LICENSE text (whose byte
       identity is proven separately against the canonical text).
-  citation-zenodo <root> <manifest> <spdx>
+  citation-zenodo <root> <manifest> <spdx> [title] [version]
       CITATION.cff version == manifest version; CITATION license
       == <spdx>; .zenodo.json present, its version == Cargo version,
-      its title == Cargo package name.
+      its title == Cargo package name. Where the title / version
+      bindings are given (a multi-artefact repo whose citation
+      furniture carries the project title and the release version,
+      not the member crate's), both files' title and version
+      compare against the bindings instead — the bindings are the
+      expectation, never a reason to rewrite the repo's files.
   cargo <root> <manifest>
-      The manifest's edition is 2024, directly or via
-      [workspace.package] inheritance.
+      The named manifest's edition is 2024, directly or via
+      [workspace.package] inheritance. (An earlier form read the
+      tree-root manifest regardless of <manifest>, so workspace
+      repos were measured against the wrong file.)
   card-join <root> <manifest>
       server.json and .well-known/agent-card.json carry the Cargo
       version; both carry their required fields; their descriptions
-      agree.
+      agree. A missing file is a named finding, not a crash — the
+      comparisons that need it are skipped.
   gen-roundtrip <root> <manifest> <card-out> <serverjson-out>
       The in-tree generator's output, with provenance stamps
       (date / sourceCommit) normalised, equals the committed
@@ -59,6 +67,47 @@ def read_toml(path):
 
 def read_manifest(root, manifest):
     return read_toml(os.path.join(root, manifest))
+
+
+def read_package(root, manifest):
+    """The member manifest's [package] table, with any
+    { workspace = true } fields resolved from a workspace root
+    manifest's [workspace.package]. Candidates, in order: the
+    member manifest itself (a root package carries its own
+    workspace table), then each ancestor directory's Cargo.toml
+    up to the tree root — the nearest workspace root wins.
+    A field whose inheritance cannot be resolved is dropped, so
+    callers report it as absent rather than comparing a dict."""
+    member_path = os.path.join(root, manifest)
+    member = read_toml(member_path)
+    pkg = dict(member.get("package", {}))
+    pending = [k for k, v in pkg.items()
+               if isinstance(v, dict) and v.get("workspace") is True]
+    if not pending:
+        return pkg
+    candidates = [member_path]
+    root_abs = os.path.abspath(root)
+    d = os.path.dirname(os.path.abspath(member_path))
+    while d != root_abs and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+        candidates.append(os.path.join(d, "Cargo.toml"))
+    for cand in candidates:
+        if not pending:
+            break
+        if not os.path.exists(cand):
+            continue
+        try:
+            data = read_toml(cand)
+        except Exception:
+            continue
+        wsp = data.get("workspace", {}).get("package", {})
+        for k in list(pending):
+            if k in wsp:
+                pkg[k] = wsp[k]
+                pending.remove(k)
+    for k in pending:
+        pkg.pop(k, None)
+    return pkg
 
 
 def cff_field(root, field):
@@ -120,8 +169,7 @@ def gitignore(root):
 
 
 def license_join(root, manifest, spdx):
-    cargo = read_manifest(root, manifest)
-    pkg = cargo.get("package", {})
+    pkg = read_package(root, manifest)
     lic = pkg.get("license")
     if lic == spdx:
         ok(f"license-join Cargo.toml license == {spdx}")
@@ -134,15 +182,23 @@ def license_join(root, manifest, spdx):
         fail(f"license-join CITATION.cff license is {cff!r}, LICENSE text is {spdx}")
 
 
-def citation_zenodo(root, manifest, spdx):
-    cargo = read_manifest(root, manifest)
-    pkg = cargo.get("package", {})
-    version, name = pkg.get("version"), pkg.get("name")
+def citation_zenodo(root, manifest, spdx, title_binding=None, version_binding=None):
+    pkg = read_package(root, manifest)
+    version = version_binding if version_binding is not None else pkg.get("version")
+    name = title_binding if title_binding is not None else pkg.get("name")
+    vlabel = "bound version" if version_binding is not None else "Cargo version"
+    nlabel = "bound title" if title_binding is not None else "package name"
     cff_v = cff_field(root, "version")
     if cff_v == version:
-        ok(f"citation CITATION.cff version == Cargo version ({version})")
+        ok(f"citation CITATION.cff version == {vlabel} ({version})")
     else:
-        fail(f"citation CITATION.cff version is {cff_v!r}, Cargo version is {version!r}")
+        fail(f"citation CITATION.cff version is {cff_v!r}, {vlabel} is {version!r}")
+    if title_binding is not None:
+        cff_t = cff_field(root, "title")
+        if cff_t == name:
+            ok(f"citation CITATION.cff title == {nlabel} ({name})")
+        else:
+            fail(f"citation CITATION.cff title is {cff_t!r}, {nlabel} is {name!r}")
     cff_l = cff_field(root, "license")
     if cff_l == spdx:
         ok(f"citation CITATION.cff license == {spdx}")
@@ -155,22 +211,24 @@ def citation_zenodo(root, manifest, spdx):
     with open(zpath, encoding="utf-8") as f:
         zen = json.load(f)
     if zen.get("version") == version:
-        ok(f"citation .zenodo.json version == Cargo version ({version})")
+        ok(f"citation .zenodo.json version == {vlabel} ({version})")
     else:
-        fail(f"citation .zenodo.json version is {zen.get('version')!r}, Cargo version is {version!r}")
+        fail(f"citation .zenodo.json version is {zen.get('version')!r}, {vlabel} is {version!r}")
     if zen.get("title") == name:
-        ok(f"citation .zenodo.json title == package name ({name})")
+        ok(f"citation .zenodo.json title == {nlabel} ({name})")
     else:
-        fail(f"citation .zenodo.json title is {zen.get('title')!r}, package name is {name!r}")
+        fail(f"citation .zenodo.json title is {zen.get('title')!r}, {nlabel} is {name!r}")
 
 
-def cargo_conformance(root):
-    cargo = read_toml(os.path.join(root, "Cargo.toml"))
-    ws = cargo.get("workspace", {}).get("package", {})
-    pkg = cargo.get("package", {})
-    edition = ws.get("edition") or pkg.get("edition")
-    if pkg.get("edition") == "workspace" or (isinstance(pkg.get("edition"), dict)):
-        edition = ws.get("edition")
+def cargo_conformance(root, manifest):
+    pkg = read_package(root, manifest)
+    edition = pkg.get("edition")
+    if edition is None:
+        # The named manifest is itself a workspace root (or carries
+        # no package edition of its own): its [workspace.package]
+        # edition is the fleet fact for the tree.
+        data = read_toml(os.path.join(root, manifest))
+        edition = data.get("workspace", {}).get("package", {}).get("edition")
     if edition == "2024":
         ok("cargo edition is 2024")
     else:
@@ -178,35 +236,55 @@ def cargo_conformance(root):
 
 
 def card_join(root, manifest):
-    cargo = read_manifest(root, manifest)
-    version = cargo.get("package", {}).get("version")
-    with open(os.path.join(root, "server.json"), encoding="utf-8") as f:
-        server = json.load(f)
-    with open(os.path.join(root, ".well-known", "agent-card.json"), encoding="utf-8") as f:
-        card = json.load(f)
+    pkg = read_package(root, manifest)
+    version = pkg.get("version")
+    # A repo may carry no server.json (the MCPB manifest's source)
+    # or no agent card. Absence is a named finding, not a crash:
+    # the comparisons that need the missing file are skipped and
+    # the rest still run.
+    server = card = None
+    spath = os.path.join(root, "server.json")
+    if os.path.exists(spath):
+        with open(spath, encoding="utf-8") as f:
+            server = json.load(f)
+    else:
+        fail("card-join server.json is absent — named finding: the repo "
+             "carries no server.json; server.json comparisons skipped")
+    cpath = os.path.join(root, ".well-known", "agent-card.json")
+    if os.path.exists(cpath):
+        with open(cpath, encoding="utf-8") as f:
+            card = json.load(f)
+    else:
+        fail("card-join .well-known/agent-card.json is absent — named "
+             "finding: the repo carries no agent card; card comparisons skipped")
     for label, doc, fields in (
         ("server.json", server, ["name", "version", "description"]),
         ("agent-card", card, ["name", "description", "version", "capabilities",
                               "skills", "defaultInputModes", "defaultOutputModes",
                               "supportedInterfaces"]),
     ):
+        if doc is None:
+            continue
         for field in fields:
             if field in doc:
                 ok(f"card-join {label} carries {field}")
             else:
                 fail(f"card-join {label} missing required field {field}")
-    if server.get("version") == version:
-        ok(f"card-join server.json version == Cargo version ({version})")
-    else:
-        fail(f"card-join server.json version is {server.get('version')!r}, Cargo is {version!r}")
-    if card.get("version") == version:
-        ok(f"card-join agent card version == Cargo version ({version})")
-    else:
-        fail(f"card-join agent card version is {card.get('version')!r}, Cargo is {version!r}")
-    if server.get("description") == card.get("description"):
-        ok("card-join descriptions agree between server.json and card")
-    else:
-        fail("card-join descriptions differ between server.json and card")
+    if server is not None:
+        if server.get("version") == version:
+            ok(f"card-join server.json version == Cargo version ({version})")
+        else:
+            fail(f"card-join server.json version is {server.get('version')!r}, Cargo is {version!r}")
+    if card is not None:
+        if card.get("version") == version:
+            ok(f"card-join agent card version == Cargo version ({version})")
+        else:
+            fail(f"card-join agent card version is {card.get('version')!r}, Cargo is {version!r}")
+    if server is not None and card is not None:
+        if server.get("description") == card.get("description"):
+            ok("card-join descriptions agree between server.json and card")
+        else:
+            fail("card-join descriptions differ between server.json and card")
 
 
 def _normalise(doc):
@@ -220,9 +298,14 @@ def _normalise(doc):
 
 
 def gen_roundtrip(root, _card_out, serverjson_out):
+    committed_path = os.path.join(root, "server.json")
+    if not os.path.exists(committed_path):
+        fail("gen-roundtrip server.json is absent — named finding: the "
+             "repo carries no server.json; round-trip skipped")
+        return
     with open(serverjson_out, encoding="utf-8") as f:
         generated = json.load(f)
-    with open(os.path.join(root, "server.json"), encoding="utf-8") as f:
+    with open(committed_path, encoding="utf-8") as f:
         committed = json.load(f)
     if _normalise(generated) == _normalise(committed):
         ok("gen-roundtrip server.json matches the in-tree generator (stamps normalised)")
@@ -246,9 +329,12 @@ def main():
     elif mode == "license-join":
         license_join(root, manifest, sys.argv[4])
     elif mode == "citation-zenodo":
-        citation_zenodo(root, manifest, sys.argv[4])
+        citation_zenodo(
+            root, manifest, sys.argv[4],
+            None if len(sys.argv) < 6 or sys.argv[5] == "-" else sys.argv[5],
+            None if len(sys.argv) < 7 or sys.argv[6] == "-" else sys.argv[6])
     elif mode == "cargo":
-        cargo_conformance(root)
+        cargo_conformance(root, manifest)
     elif mode == "card-join":
         card_join(root, manifest)
     elif mode == "gen-roundtrip":

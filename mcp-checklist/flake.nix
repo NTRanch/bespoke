@@ -31,12 +31,16 @@
       # consumer repo. Bindings are the trial's per-repo residue and
       # nothing more: the licence id + copyright line, the package
       # manifest (a workspace member's manifest for workspace repos),
-      # the server's serve argument (null for a no-verb server), its
-      # Apps surface URI and a read-only probe tool (where they
-      # exist), the proof runs' environment and staged fixtures
-      # (where the server needs runtime data to start), and the
-      # in-tree card generator's verbs (null where the repo carries
-      # no generator).
+      # the binary name where it differs from the crate name, the
+      # workspace root offset where the Rust workspace nests below
+      # the repo root, the server's serve argument (null for a
+      # no-verb server), its Apps surface URI and a read-only probe
+      # tool (where they exist), the proof runs' environment and
+      # staged fixtures (where the server needs runtime data to
+      # start), the citation title / version where the repo's
+      # citation furniture speaks for a project rather than the
+      # member crate, and the in-tree card generator's verbs (null
+      # where the repo carries no generator).
       # The consumer's own devShell (bacon carriage) stays in the
       # consumer flake; merge it into checks as `devShell` there.
       lib.mkChecklistModule =
@@ -46,6 +50,8 @@
           licenseSpdx,
           licenseCopyright,
           manifestPath ? "Cargo.toml",
+          binName ? null,
+          workspaceRoot ? ".",
           serveArg ? "mcp",
           appsUri ? null,
           probeTool ? null,
@@ -55,6 +61,8 @@
             card = "card";
             serverJson = "server-json";
           },
+          citationTitle ? null,
+          citationVersion ? null,
           mcpbAuthor ? "Nice Thoughts Ranch",
           extraCraneArgs ? { },
         }:
@@ -62,26 +70,134 @@
           pkgs' = pkgs.extend rust-overlay.overlays.default;
 
           # Part 1: toolchain single-sourced from the consumer's
-          # rust-toolchain.toml.
-          toolchainFile = builtins.fromTOML (builtins.readFile (src + "/rust-toolchain.toml"));
-          toolchainChannel = toolchainFile.toolchain.channel; # e.g. nightly-2026-10-30
-          toolchainDate = builtins.substring 8 10 toolchainChannel; # 2026-10-30
-          toolchain = pkgs'.rust-bin.nightly.${toolchainDate}.default.override {
-            # Twin divergence from the qompassai cell, named: NTRanch
-            # toolchain files are channel-only (bespoke's own included),
-            # so a missing components list defaults to none instead of
-            # failing evaluation. Consumers that declare components are
-            # unaffected.
-            extensions = toolchainFile.toolchain.components or [ ];
+          # rust-toolchain.toml, read relative to the workspace root.
+          # The channel grammar is rustup's — a channel name
+          # (nightly / beta / stable), a dated channel
+          # (nightly-2026-10-30), or a version pin (1.100.1, the
+          # stable channel at that version) — and rust-overlay
+          # mirrors it as rust-bin.<name>.<date | version | latest>.
+          # A missing toolchain file is not an evaluation error:
+          # builds fall back to stable latest and the toolchainPin
+          # check reports the absence as a FAIL verdict.
+          wsRel = if workspaceRoot == "." then "" else "/${workspaceRoot}";
+          toolchainFilePath = src + "${wsRel}/rust-toolchain.toml";
+          toolchainFileExists = builtins.pathExists toolchainFilePath;
+          toolchainFile =
+            if toolchainFileExists then builtins.fromTOML (builtins.readFile toolchainFilePath) else null;
+          toolchainChannel = if toolchainFileExists then toolchainFile.toolchain.channel else "stable";
+          toolchainParts =
+            let
+              dated = builtins.match "(nightly|beta|stable)-([0-9]{4}-[0-9]{2}-[0-9]{2})" toolchainChannel;
+              versionPin = builtins.match "[0-9]+\\.[0-9]+(\\.[0-9]+)?" toolchainChannel;
+            in
+            if dated != null then
+              {
+                name = builtins.elemAt dated 0;
+                selector = builtins.elemAt dated 1;
+              }
+            else if versionPin != null then
+              {
+                name = "stable";
+                selector = toolchainChannel;
+              }
+            else if
+              builtins.elem toolchainChannel [
+                "nightly"
+                "beta"
+                "stable"
+              ]
+            then
+              {
+                name = toolchainChannel;
+                selector = "latest";
+              }
+            else
+              throw "mcp-checklist: unrecognised rust-toolchain channel '${toolchainChannel}'";
+          toolchain = pkgs'.rust-bin.${toolchainParts.name}.${toolchainParts.selector}.default.override {
+            extensions = if toolchainFileExists then toolchainFile.toolchain.components or [ ] else [ ];
           };
+          # The toolchainPin assertion follows the declared channel:
+          # a nightly pin must resolve to a nightly rustc, a beta
+          # pin to a beta, a version pin to that version, a bare
+          # stable pin to a release (neither nightly nor beta).
+          toolchainAssertion =
+            if toolchainParts.name == "nightly" then
+              ''
+                case "$v" in
+                  *nightly*) echo "PASS toolchain is the pinned nightly channel" ;;
+                  *) echo "FAIL toolchain is not the pinned nightly channel"; exit 1 ;;
+                esac
+              ''
+            else if toolchainParts.name == "beta" then
+              ''
+                case "$v" in
+                  *beta*) echo "PASS toolchain is the pinned beta channel" ;;
+                  *) echo "FAIL toolchain is not the pinned beta channel"; exit 1 ;;
+                esac
+              ''
+            else if toolchainParts.selector != "latest" then
+              ''
+                case "$v" in
+                  *"${toolchainChannel}"*) echo "PASS toolchain is the pinned version ${toolchainChannel}" ;;
+                  *) echo "FAIL toolchain is not the pinned version ${toolchainChannel}"; exit 1 ;;
+                esac
+              ''
+            else
+              ''
+                case "$v" in
+                  *nightly*|*beta*) echo "FAIL toolchain is not the pinned stable channel"; exit 1 ;;
+                  *) echo "PASS toolchain is the pinned stable channel" ;;
+                esac
+              '';
 
-          crate = (builtins.fromTOML (builtins.readFile (src + "/${manifestPath}"))).package;
-          binName = crate.name;
+          # Crate facts from the member manifest. version and
+          # description may be workspace-inherited
+          # ({ workspace = true }); those resolve from the workspace
+          # root manifest's [workspace.package] — the manifest at
+          # the workspace root, or the member manifest itself where
+          # the member sits at the root.
+          rawManifest = builtins.fromTOML (builtins.readFile (src + "/${manifestPath}"));
+          wsManifestRel = if workspaceRoot == "." then manifestPath else "${workspaceRoot}/Cargo.toml";
+          wsPackage =
+            if builtins.pathExists (src + "/${wsManifestRel}") then
+              (builtins.fromTOML (builtins.readFile (src + "/${wsManifestRel}"))).workspace.package or { }
+            else
+              { };
+          resolveField =
+            field: fallback:
+            let
+              v = rawManifest.package.${field} or fallback;
+            in
+            if builtins.isAttrs v then wsPackage.${field} or fallback else v;
+          crate = rawManifest.package // {
+            version = resolveField "version" "0.0.0";
+            description = resolveField "description" "";
+          };
+          # The binary the package builds: the binName binding where
+          # the binary's name differs from the crate's (bunker-client
+          # builds bunker-mcp), else the crate name.
+          effectiveBinName = if binName != null then binName else crate.name;
+
+          # The MCPB bundle is generated from server.json; a repo
+          # that carries none gets no bundle rather than an
+          # evaluation error.
+          hasServerJson = builtins.pathExists (src + "/server.json");
+          serverJsonDoc =
+            if hasServerJson then builtins.fromJSON (builtins.readFile (src + "/server.json")) else null;
+
+          # Citation bindings travel to the citation-zenodo check
+          # as extra argv ("-" where unset).
+          citationTitleArg = if citationTitle == null then "-" else pkgs.lib.escapeShellArg citationTitle;
+          citationVersionArg =
+            if citationVersion == null then "-" else pkgs.lib.escapeShellArg citationVersion;
 
           # A consumer passes its flake `self`, an attrset carrying
           # outPath; craneLib.path wants the plain path (builtins.path
           # rejects the extra sourceInfo attributes).
           srcPath = if builtins.isAttrs src then src.outPath else src;
+          # The crane build roots at the workspace root, so a nested
+          # workspace builds from its own Cargo.toml / Cargo.lock.
+          wsPath = srcPath + wsRel;
 
           # Cold-cost cure: crane builds the dependency tree ONCE and
           # the package, clippy, and test derivations all reuse the
@@ -91,7 +207,7 @@
           # crates embed at build time.
           craneLib = (crane.mkLib pkgs').overrideToolchain toolchain;
           crateSrc = pkgs.lib.cleanSourceWith {
-            src = craneLib.path srcPath;
+            src = craneLib.path wsPath;
             filter =
               path: type:
               (craneLib.filterCargoSources path type)
@@ -150,15 +266,16 @@
           mcpbManifest = pkgs.writeText "manifest.json" (
             builtins.toJSON {
               manifest_version = "0.3";
-              name = (builtins.fromJSON (builtins.readFile (src + "/server.json"))).name;
+              name = serverJsonDoc.name;
               version = crate.version;
-              description = crate.description;
+              description =
+                if crate.description != "" then crate.description else serverJsonDoc.description or "";
               author.name = mcpbAuthor;
               server = {
                 type = "binary";
-                entry_point = binName;
+                entry_point = effectiveBinName;
                 mcp_config = {
-                  command = "./${binName}";
+                  command = "./${effectiveBinName}";
                   args = if serveArg == null then [ ] else [ serveArg ];
                   env = { };
                 };
@@ -172,7 +289,7 @@
             nativeBuildInputs = [ pkgs.zip ];
             buildPhase = ''
               mkdir pkg
-              cp ${pkg}/bin/${binName} pkg/${binName}
+              cp ${pkg}/bin/${effectiveBinName} pkg/${effectiveBinName}
               cp ${mcpbManifest} pkg/manifest.json
               cd pkg && zip -r ../bundle.zip . && cd ..
             '';
@@ -201,8 +318,8 @@
             text = ''
               outdir="''${1:-generated}"
               mkdir -p "$outdir"
-              ${pkg}/bin/${binName} ${cardVerbs.card} > "$outdir/agent-card.json"
-              ${pkg}/bin/${binName} ${cardVerbs.serverJson} > "$outdir/server.json"
+              ${pkg}/bin/${effectiveBinName} ${cardVerbs.card} > "$outdir/agent-card.json"
+              ${pkg}/bin/${effectiveBinName} ${cardVerbs.serverJson} > "$outdir/server.json"
               echo "wrote $outdir/agent-card.json and $outdir/server.json"
             '';
           };
@@ -230,7 +347,7 @@
               )
               ''
                 ${proofFixtureCmds}
-                python3 ${self}/module/proto_driver.py ${pkg}/bin/${binName} ${
+                python3 ${self}/module/proto_driver.py ${pkg}/bin/${effectiveBinName} ${
                   if serveArg == null then "-" else serveArg
                 } ${section} ${if appsUri == null then "-" else appsUri} ${
                   if probeTool == null then "-" else probeTool
@@ -241,19 +358,25 @@
         {
           packages = {
             default = pkg;
+          }
+          // pkgs.lib.optionalAttrs hasServerJson {
             inherit mcpb;
           };
 
           checks = {
-            toolchainPin = pkgs.runCommand "checklist-toolchain-pin" { } ''
-              v="$(${toolchain}/bin/rustc --version)"
-              echo "rust-toolchain.toml channel ${toolchainChannel} resolved: $v"
-              case "$v" in
-                *nightly*) ;;
-                *) echo "FAIL toolchain is not the pinned nightly"; exit 1 ;;
-              esac
-              touch $out
-            '';
+            toolchainPin =
+              if !toolchainFileExists then
+                pkgs.runCommand "checklist-toolchain-pin" { } ''
+                  echo "FAIL rust-toolchain.toml is missing at the workspace root (${workspaceRoot}) — no pin of record; builds fell back to the module's stable-latest toolchain"
+                  exit 1
+                ''
+              else
+                pkgs.runCommand "checklist-toolchain-pin" { } ''
+                  v="$(${toolchain}/bin/rustc --version)"
+                  echo "rust-toolchain.toml channel ${toolchainChannel} resolved: $v"
+                  ${toolchainAssertion}
+                  touch $out
+                '';
 
             fmt =
               pkgs.runCommand "checklist-fmt"
@@ -267,8 +390,9 @@
                   export CARGO_HOME="$TMPDIR/cargo-home"
                   mkdir -p "$CARGO_HOME"
                   cd ${src}
-                  cargo fmt --check
                   nixfmt --check flake.nix
+                  cd ${src}${wsRel}
+                  cargo fmt --check
                   touch $out
                 '';
 
@@ -282,7 +406,7 @@
             gitignoreCoverage = conformance "gitignore" "";
             cargoConformance = conformance "cargo" "";
             cardJoin = conformance "card-join" "";
-            citationZenodo = conformance "citation-zenodo" licenseSpdx;
+            citationZenodo = conformance "citation-zenodo" "${licenseSpdx} ${citationTitleArg} ${citationVersionArg}";
 
             gitattributes = pkgs.runCommand "checklist-gitattributes" { } ''
               if [ ! -f ${src}/.gitattributes ]; then
@@ -326,7 +450,7 @@
                   nativeBuildInputs = [ pkgs.python3 ];
                 }
                 ''
-                  ${pkg}/bin/${binName} ${cardVerbs.serverJson} > generated-server.json
+                  ${pkg}/bin/${effectiveBinName} ${cardVerbs.serverJson} > generated-server.json
                   python3 ${self}/module/conformance.py gen-roundtrip ${src} ${manifestPath} unused generated-server.json
                   touch $out
                 '';
