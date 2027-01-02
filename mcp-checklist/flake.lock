@@ -1,0 +1,79 @@
+{
+  "nodes": {
+    "apache-license": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-i25WAFkgJkvPNbB7JB9M8Mm8bC1MxHy0DwbWDzGl2Ng=",
+        "type": "file",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    },
+    "crane": {
+      "locked": {
+        "lastModified": 1789760033,
+        "narHash": "sha256-jtT4yxZpR8seYnlCMMWSSPlFN92zO6ICuZ8pJrmi86k=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "73b980519cefc727a5f6cc8e5c0947a2f9be6edd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "73b980519cefc727a5f6cc8e5c0947a2f9be6edd",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1790578696,
+        "narHash": "sha256-ZoxIApko70jCdbH3l20HWXOBaT2HZd87orzd2yJ9dVE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "7a0f122f5090cf4c2ade2a13a0e229d4e19ba71f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "7a0f122f5090cf4c2ade2a13a0e229d4e19ba71f",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "apache-license": "apache-license",
+        "crane": "crane",
+        "nixpkgs": "nixpkgs",
+        "rust-overlay": "rust-overlay"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798795950,
+        "narHash": "sha256-OpOk2dqaEnvuQvfkliyimpQR9G92/fgjDtetSJdUW6M=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "102d365c8b4fbe728b5d5342f0bcc4921334281e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "102d365c8b4fbe728b5d5342f0bcc4921334281e",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

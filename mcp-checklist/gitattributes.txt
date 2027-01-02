@@ -1,0 +1,29 @@
+# Fleet canonical .gitattributes (MCP checklist section 7).
+* text=auto eol=lf
+
+# Binary marks: models, blends, images, audio, archives.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.blend binary
+*.fbx binary
+*.glb binary
+*.onnx binary
+*.safetensors binary
+*.gguf binary
+*.wav binary
+*.mp3 binary
+*.mp4 binary
+*.zip binary
+*.gz binary
+
+# The generated skill slot and the lockfile are generated text.
+.claude/skills/** linguist-generated=true
+Cargo.lock linguist-generated=true
+
+# Flake furniture stays out of source archives.
+.gitattributes export-ignore
+.gitignore export-ignore
