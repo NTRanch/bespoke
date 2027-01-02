@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Protocol proof driver: two sessions against a stdio MCP server.
 
-Usage: proto_driver.py <bin> <serve-arg> <section> <apps-uri|-> <probe-tool|->
+Usage: proto_driver.py <bin> <serve-arg|-> <section> <apps-uri|-> <probe-tool|->
 
 Session A: no extension negotiation. Session B: negotiates the
 io.modelcontextprotocol/ui extension. Asserts the era guard forwards
@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 BIN = sys.argv[1]
-ARGS = [sys.argv[2]]
+ARGS = [] if sys.argv[2] == "-" else [sys.argv[2]]
 SECTION = sys.argv[3] if len(sys.argv) > 3 else "all"
 APPS_URI = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "-" else None
 PROBE_TOOL = sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] != "-" else None

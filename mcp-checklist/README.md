@@ -44,6 +44,7 @@ outputs = { self, nixpkgs, checklist, ... }:
       licenseSpdx = "Apache-2.0";
       licenseCopyright = "Copyright 2026 Nice Thoughts Ranch";
       # bindings below are per-repo; shown with boudoir's values
+      serveArg = null; # boudoir is a no-verb server
       appsUri = "ui://boudoir/catalogue-browser";
       probeTool = "catalogue_list";
       cardVerbs = null; # boudoir carries no in-tree generator
@@ -70,9 +71,11 @@ Python — lives here, once.
 | `licenseSpdx` | required | SPDX id of the repo's LICENSE text (e.g. `"Apache-2.0"`). |
 | `licenseCopyright` | required | The copyright line substituted into the canonical licence text. |
 | `manifestPath` | `"Cargo.toml"` | The package manifest to read crate facts from. For a workspace repo, the server member's manifest (e.g. `"crates/qudit-mcp/Cargo.toml"`); builds are then scoped with `-p <crate>`. |
-| `serveArg` | `"mcp"` | The argv[1] that starts the stdio server; also the MCPB entry args. |
+| `serveArg` | `"mcp"` | The argv[1] that starts the stdio server; also the MCPB entry args. `null` for a no-verb server: the proof launches it with the argument omitted and the MCPB args are `[ ]`. |
 | `appsUri` | `null` | The server's `ui://` Apps resource. `null` skips the surface assertions in the protocol proof. |
 | `probeTool` | `null` | A read-only tool whose text result the proof compares byte-for-byte across sessions. `null` skips that comparison. |
+| `proofEnv` | `{ }` | Environment variables exported for the two proof checks (name → value), for servers that find their runtime data through the environment. |
+| `proofFixtures` | `{ }` | Paths staged into the proof checks' working directory before the server launches: destination → path in the consumer's tree (e.g. `{ "catalog" = "catalog"; }` for a server that loads `./catalog` at startup). |
 | `cardVerbs` | `{ card = "card"; serverJson = "server-json"; }` | The in-tree generator's CLI verbs. `null` where the repo carries no in-tree generator: the `furnitureGen` check and the `cardgen` app are then omitted. |
 | `mcpbAuthor` | `"Nice Thoughts Ranch"` | Author name written into the MCPB manifest. |
 | `extraCraneArgs` | `{ }` | Extra attributes merged into the crane build arguments. |

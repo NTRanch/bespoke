@@ -31,9 +31,12 @@
       # consumer repo. Bindings are the trial's per-repo residue and
       # nothing more: the licence id + copyright line, the package
       # manifest (a workspace member's manifest for workspace repos),
-      # the server's serve argument, its Apps surface URI and a
-      # read-only probe tool (where they exist), and the in-tree card
-      # generator's verbs (null where the repo carries no generator).
+      # the server's serve argument (null for a no-verb server), its
+      # Apps surface URI and a read-only probe tool (where they
+      # exist), the proof runs' environment and staged fixtures
+      # (where the server needs runtime data to start), and the
+      # in-tree card generator's verbs (null where the repo carries
+      # no generator).
       # The consumer's own devShell (bacon carriage) stays in the
       # consumer flake; merge it into checks as `devShell` there.
       lib.mkChecklistModule =
@@ -46,6 +49,8 @@
           serveArg ? "mcp",
           appsUri ? null,
           probeTool ? null,
+          proofEnv ? { },
+          proofFixtures ? { },
           cardVerbs ? {
             card = "card";
             serverJson = "server-json";
@@ -154,7 +159,7 @@
                 entry_point = binName;
                 mcp_config = {
                   command = "./${binName}";
-                  args = [ serveArg ];
+                  args = if serveArg == null then [ ] else [ serveArg ];
                   env = { };
                 };
               };
@@ -202,16 +207,34 @@
             '';
           };
 
+          # proofFixtures maps a path in the proof run's working
+          # directory to a path in the consumer's tree, staged before
+          # the server launches — a server that loads runtime data at
+          # startup (qudit's ./catalog) starts bare nowhere else.
+          # proofEnv is exported verbatim over the same runs.
+          proofFixtureCmds = pkgs.lib.concatStringsSep "\n" (
+            pkgs.lib.mapAttrsToList (dest: rel: ''
+              mkdir -p "./${builtins.dirOf dest}"
+              cp -r "${src}/${rel}" "./${dest}"
+            '') proofFixtures
+          );
+
           proof =
             section:
             pkgs.runCommand "checklist-proof-${section}"
-              {
-                nativeBuildInputs = [ pkgs.python3 ];
-              }
+              (
+                {
+                  nativeBuildInputs = [ pkgs.python3 ];
+                }
+                // proofEnv
+              )
               ''
-                python3 ${self}/module/proto_driver.py ${pkg}/bin/${binName} ${serveArg} ${section} ${
-                  if appsUri == null then "-" else appsUri
-                } ${if probeTool == null then "-" else probeTool}
+                ${proofFixtureCmds}
+                python3 ${self}/module/proto_driver.py ${pkg}/bin/${binName} ${
+                  if serveArg == null then "-" else serveArg
+                } ${section} ${if appsUri == null then "-" else appsUri} ${
+                  if probeTool == null then "-" else probeTool
+                }
                 touch $out
               '';
         in
